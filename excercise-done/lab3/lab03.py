@@ -1,15 +1,7 @@
 # %% [markdown]
 # # CO3137 - Lab 03: GraphFrames
-# Đồ thị hai phía user -> movie, mỗi cạnh là một lượt đánh giá (thuộc tính `rating`).
-#
-# 0. Đọc 3 topic `Lab1_*` từ Kafka và xây GraphFrame.
-# 1. In-degree / weighted in-degree: kiểm tra popularity bias.
-# 2. PageRank toàn cục: top-20 phim.
-# 3. (bonus) Motif: phim gây tranh cãi nhất (nhiều cặp user chấm lệch nhau >= 3 điểm).
-#
-#     python lab03.py
-#
-# Địa chỉ broker lấy từ biến môi trường `BOOTSTRAP` (giống Lab 1).
+# Đồ thị user -> movie, mỗi cạnh là một lượt đánh giá.
+# Chạy: python lab03.py
 
 # %%
 import os
@@ -18,14 +10,14 @@ import pyspark
 from graphframes import GraphFrame
 from pyspark.sql import DataFrame, SparkSession, functions as F
 
-# ---------------------------------------------------------------- cấu hình
+# Cấu hình
 BOOTSTRAP = os.environ.get("BOOTSTRAP", "localhost:9092,localhost:9192,localhost:9292")
 TOPIC_PREFIX = "Lab1_"
 TOP_N = 20
-QUALITY_MIN_RATINGS = 30      # chỉ so điểm của phim có đủ lượt đánh giá
+QUALITY_MIN_RATINGS = 30
 PAGERANK_RESET = 0.15
 PAGERANK_ITERATIONS = 10
-POLARIZED_GAP = 3.0           # hai điểm chênh nhau ít nhất 3.0 là một cặp phân cực
+POLARIZED_GAP = 3.0           # chênh >= 3 điểm là cặp phân cực
 TOP_POLARIZED = 10
 
 SCHEMAS = {
@@ -70,7 +62,7 @@ def overlap(a: DataFrame, b: DataFrame) -> int:
 
 # %%
 def load(spark: SparkSession, name: str) -> DataFrame:
-    """Đọc một topic, giải mã JSON theo schema, bỏ bản ghi thiếu khoá hoặc trùng."""
+    """Đọc một topic, giải mã JSON, bỏ bản ghi lỗi và trùng."""
     columns = SCHEMAS[name]
     json_schema = ", ".join(f"`{c}` STRING" for c in columns)
     raw = (spark.read.format("kafka")
@@ -87,9 +79,7 @@ def load(spark: SparkSession, name: str) -> DataFrame:
 
 
 def build_graph(ratings: DataFrame, movies: DataFrame) -> tuple[GraphFrame, DataFrame]:
-    """Đỉnh user có id `u<userId>`, đỉnh movie có id `m<movieId>` để hai loại không trùng id.
-
-    Trả về đồ thị và bảng đỉnh movie (dùng lại để lấy tên phim)."""
+    """Đỉnh có id dạng u<userId> và m<movieId> để không trùng nhau."""
     user_vertices = (ratings.select("userId").distinct()
                      .select(F.concat(F.lit("u"), "userId").alias("id"),
                              F.lit("user").alias("type")))
@@ -110,12 +100,11 @@ def build_graph(ratings: DataFrame, movies: DataFrame) -> tuple[GraphFrame, Data
 
 # %% [markdown]
 # ## Exercise 1: popularity bias
-# In-degree của một phim = số user đã đánh giá (mỗi user đánh giá một phim tối đa một lần,
-# nên bằng số người đánh giá khác nhau). Weighted in-degree = tổng điểm các lượt đánh giá.
+# In-degree = số lượt đánh giá, weighted in-degree = tổng điểm.
 
 # %%
 def movie_degrees(graph: GraphFrame, movie_vertices: DataFrame) -> DataFrame:
-    """inDegree, weighted_in_degree và avg_rating của mọi phim có đánh giá."""
+    """inDegree, weighted_in_degree và avg_rating của mỗi phim."""
     weighted = graph.edges.groupBy("dst").agg(F.sum("rating").alias("weighted_in_degree"),
                                               F.countDistinct("src").alias("distinct_raters"))
     stats = (graph.inDegrees.withColumnRenamed("id", "dst")
@@ -129,6 +118,7 @@ def movie_degrees(graph: GraphFrame, movie_vertices: DataFrame) -> DataFrame:
 
 
 def ex1_popularity_bias(stats: DataFrame, ratings: DataFrame, n_edges: int) -> DataFrame:
+    """In top-20 theo hai độ đo; trả về top-20 in-degree cho Ex 2, 3."""
     columns = ["movieId", "title", "inDegree",
                F.round("weighted_in_degree", 1).alias("weighted_in_degree"), rounded("avg_rating")]
     top_in = stats.orderBy(F.desc("inDegree"), F.desc("weighted_in_degree"), "movieId").limit(TOP_N)
@@ -140,7 +130,7 @@ def ex1_popularity_bias(stats: DataFrame, ratings: DataFrame, n_edges: int) -> D
     print("Top-20 phim theo weighted in-degree:")
     top_weighted.select(columns).show(TOP_N, truncate=45)
 
-    # Số liệu cho phần nhận xét.
+    # Số liệu cho phần nhận xét
     top_quality = (stats.filter(F.col("inDegree") > QUALITY_MIN_RATINGS)
                    .orderBy(F.desc("avg_rating"), F.desc("inDegree"), "movieId").limit(TOP_N))
     global_avg = ratings.agg(F.avg("rating")).first()[0]
@@ -179,20 +169,20 @@ def ex2_pagerank(graph: GraphFrame, stats: DataFrame, top_in: DataFrame) -> None
 
 # %% [markdown]
 # ## Exercise 3 (bonus): motif tìm phim gây tranh cãi
-# Motif hai user cùng trỏ tới một phim: (a)-[e1]->(m); (b)-[e2]->(m). Giữ a < b để mỗi cặp
-# chỉ đếm một lần, và |e1.rating - e2.rating| >= 3 là một cặp phân cực.
-# polarized_ratio = số cặp phân cực / tổng số cặp người đánh giá C(n, 2).
+# polarized_ratio = số cặp phân cực / C(n, 2).
 
 # %%
 def polarized_pairs(graph: GraphFrame) -> DataFrame:
+    """Số cặp phân cực của mỗi phim."""
     return (graph.find("(a)-[e1]->(m); (b)-[e2]->(m)")
-            .filter("a.id < b.id")
+            .filter("a.id < b.id")   # mỗi cặp đếm một lần
             .filter(F.abs(F.col("e1.rating") - F.col("e2.rating")) >= POLARIZED_GAP)
             .groupBy(F.col("m.movieId").alias("movieId"))
             .agg(F.count("*").alias("polarized_pairs")))
 
 
 def with_ratio(polarized: DataFrame, stats: DataFrame) -> DataFrame:
+    """Thêm tên phim và polarized_ratio."""
     all_pairs = F.col("inDegree") * (F.col("inDegree") - 1) / 2
     return (polarized
             .join(stats.select("movieId", "title", "inDegree", "avg_rating"), "movieId")

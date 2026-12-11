@@ -1,17 +1,7 @@
 # %% [markdown]
 # # CO3137 - Lab 02: Spark Structured Streaming
-# Đọc 3 topic `Lab1_movies`, `Lab1_ratings`, `Lab1_tags` và làm 4 bài tập:
-#
-# 1. Đọc stream (100 bản ghi mỗi trigger) và ép kiểu theo schema.
-# 2. Static-stream join: thể loại nào đang được đánh giá nhiều nhất.
-# 3. Cửa sổ tumbling 5 phút + watermark: top 3 phim mỗi cửa sổ.
-# 4. Stream-stream join giữa tags và ratings.
-#
-# Mỗi bài là một streaming query, chạy trong `RUN_SECONDS` giây rồi dừng:
-#
-#     python lab02.py ex1|ex2|ex3|ex4|all
-#
-# Địa chỉ broker lấy từ biến môi trường `BOOTSTRAP` (giống Lab 1).
+# Đọc các topic Lab1_* dạng stream và làm 4 bài tập. Mỗi bài chạy RUN_SECONDS giây rồi dừng.
+# Chạy: python lab02.py ex1|ex2|ex3|ex4|all
 
 # %%
 import os
@@ -23,7 +13,7 @@ import pyspark
 from pyspark.sql import DataFrame, SparkSession, Window, functions as F
 from pyspark.sql.streaming import StreamingQuery
 
-# ---------------------------------------------------------------- cấu hình
+# Cấu hình
 BOOTSTRAP = os.environ.get("BOOTSTRAP", "localhost:9092,localhost:9192,localhost:9292")
 RUN_SECONDS = int(os.environ.get("RUN_SECONDS", "30"))
 TOPIC_PREFIX = "Lab1_"
@@ -38,7 +28,7 @@ SCHEMAS = {
     "movies":  {"movieId": "INT", "title": "STRING", "genres": "STRING"},
     "tags":    {"userId": "INT", "movieId": "INT", "tag": "STRING", "timestamp": "BIGINT"},
 }
-TEXT_COLUMNS = {"title", "genres", "tag"}   # được phép null; các cột còn lại là khoá
+TEXT_COLUMNS = {"title", "genres", "tag"}   # được phép null
 
 
 def create_spark() -> SparkSession:
@@ -57,20 +47,17 @@ def create_spark() -> SparkSession:
 
 # %% [markdown]
 # ## Exercise 1: đọc 3 topic và ép kiểu theo schema
-# `value` là JSON dạng byte: ép sang chuỗi, đọc JSON với mọi trường kiểu chuỗi rồi
-# `try_cast` về kiểu đúng, giống Lab 1. Ratings và tags đọc dạng stream, tối đa
-# 100 bản ghi mỗi trigger; movies là bảng tĩnh đọc một lần.
 
 # %%
 @dataclass
 class Sources:
     movies: DataFrame    # bảng tĩnh
-    ratings: DataFrame   # stream, có cột thời gian sự kiện eventTime
-    tags: DataFrame      # stream, có cột thời gian sự kiện tagTime
+    ratings: DataFrame   # stream
+    tags: DataFrame      # stream
 
 
 def decode(raw: DataFrame, name: str) -> DataFrame:
-    """binary -> chuỗi JSON -> cột đúng kiểu; bỏ dòng thiếu khoá thay vì làm dừng query."""
+    """binary -> chuỗi JSON -> cột đúng kiểu, bỏ dòng thiếu khoá."""
     columns = SCHEMAS[name]
     json_schema = ", ".join(f"`{c}` STRING" for c in columns)
     keys = [c for c in columns if c not in TEXT_COLUMNS]
@@ -81,7 +68,7 @@ def decode(raw: DataFrame, name: str) -> DataFrame:
 
 
 def kafka_reader(reader, name: str):
-    """Cấu hình chung cho cả spark.read và spark.readStream."""
+    """Cấu hình chung cho spark.read và spark.readStream."""
     return (reader.format("kafka")
             .option("kafka.bootstrap.servers", BOOTSTRAP)
             .option("subscribe", TOPIC_PREFIX + name)
@@ -89,6 +76,7 @@ def kafka_reader(reader, name: str):
 
 
 def read_stream(spark: SparkSession, name: str) -> DataFrame:
+    """Stream một topic, mỗi trigger tối đa ROWS_PER_TRIGGER bản ghi."""
     raw = (kafka_reader(spark.readStream, name)
            .option("maxOffsetsPerTrigger", ROWS_PER_TRIGGER)
            .load())
@@ -96,6 +84,7 @@ def read_stream(spark: SparkSession, name: str) -> DataFrame:
 
 
 def load_sources(spark: SparkSession) -> Sources:
+    """Tạo 3 nguồn dữ liệu dùng chung cho 4 bài."""
     movies = decode(kafka_reader(spark.read, "movies").load(), "movies").cache()
     ratings = (read_stream(spark, "ratings")
                .withColumn("eventTime", F.timestamp_seconds("timestamp"))
@@ -108,7 +97,7 @@ def load_sources(spark: SparkSession) -> Sources:
 
 
 def run_for_a_while(query: StreamingQuery, seconds: int = RUN_SECONDS) -> None:
-    """Chạy query trong `seconds` giây rồi dừng; in watermark và số dòng bị loại."""
+    """Chạy query một lúc rồi dừng, in watermark của batch cuối."""
     try:
         query.awaitTermination(seconds)
     finally:
@@ -136,7 +125,7 @@ def ex1(src: Sources) -> None:
         df.printSchema()
 
     def describe_batch(name: str, time_col: str):
-        """Trả về hàm cho foreachBatch: in số dòng và khoảng thời gian của batch."""
+        """Hàm cho foreachBatch: in số dòng và khoảng thời gian của batch."""
         def describe(df: DataFrame, batch_id: int) -> None:
             row = df.agg(F.count("*").alias("n"), F.min(time_col).alias("min_t"),
                          F.max(time_col).alias("max_t")).first()
@@ -159,8 +148,6 @@ def ex1(src: Sources) -> None:
 
 # %% [markdown]
 # ## Exercise 2: thể loại nào đang hot?
-# Join stream ratings với bảng tĩnh movies để lấy genres, tách genres theo "|",
-# rồi đếm số lượt đánh giá và điểm trung bình của từng thể loại.
 
 # %%
 def ex2(src: Sources) -> None:
@@ -175,13 +162,11 @@ def ex2(src: Sources) -> None:
 
 # %% [markdown]
 # ## Exercise 3: Trending Now
-# Cửa sổ tumbling 5 phút trên eventTime, đếm theo (window, movieId). Spark không hỗ trợ
-# hàm cửa sổ như `dense_rank` trực tiếp trên streaming DataFrame, nên xếp hạng trong
-# `foreachBatch`: ở chế độ complete, mỗi batch nhận toàn bộ bảng kết quả.
+# dense_rank không dùng được trên stream, nên xếp hạng trong foreachBatch.
 
 # %%
 def ex3(src: Sources) -> None:
-    counts = (src.ratings.withWatermark("eventTime", WATERMARK)   # watermark TRƯỚC khi gom
+    counts = (src.ratings.withWatermark("eventTime", WATERMARK)   # trước khi gom nhóm
               .groupBy(F.window("eventTime", WINDOW), "movieId")
               .agg(F.count("*").alias("cnt")))
 
@@ -197,7 +182,7 @@ def ex3(src: Sources) -> None:
         max_rows = ranked.groupBy("window").count().agg(F.max("count")).first()[0]
         print(f"-------- Batch {batch_id}: {n_windows} cửa sổ, "
               f"tối đa {max_rows} dòng/cửa sổ --------")
-        # Cửa sổ mới nhất ở trên cùng: đó là "đang thịnh hành".
+        # Cửa sổ mới nhất ở trên cùng.
         ranked.orderBy(F.desc("window.start"), "rank").show(12, truncate=False)
 
     query = (counts.writeStream.queryName("ex3_trending")
@@ -212,7 +197,6 @@ def ex3(src: Sources) -> None:
 
 # %% [markdown]
 # ## Exercise 4: Stream-stream join tags và ratings
-# Watermark trên cả hai stream, join theo movieId, chế độ append (không gom nhóm).
 
 # %%
 def ex4(src: Sources) -> None:
@@ -234,6 +218,7 @@ EXERCISES = {"ex1": ex1, "ex2": ex2, "ex3": ex3, "ex4": ex4}
 
 
 def main(targets: list[str]) -> None:
+    """Chạy lần lượt các bài được chọn."""
     selected = list(EXERCISES) if "all" in targets else [t for t in EXERCISES if t in targets]
     spark = create_spark()
     sources = load_sources(spark)

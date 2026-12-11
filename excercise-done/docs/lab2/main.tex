@@ -310,6 +310,35 @@ Romance tăng chậm hơn và bị Action, Thriller vượt qua.}
 lớn nhất đã thấy 10 phút; sự kiện cũ hơn watermark bị coi là quá muộn.}
 \end{figure}
 
+\textbf{Ví dụ từng bước.} Watermark được tính lại vào \emph{cuối} mỗi batch theo công thức
+\[
+    \text{watermark} = \max(\text{eventTime đã thấy}) - 10\text{ phút},
+\]
+và được dùng ở batch kế tiếp. Theo dõi bốn batch giả định của cùng một phim:
+
+\begin{table}[H]
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{|c|c|>{\raggedright\arraybackslash}p{6.4cm}|c|c|}
+\hline
+\textbf{Batch} & \textbf{eventTime} & \textbf{Xử lý} & \textbf{max} & \textbf{Watermark} \\ \hline
+0 & 10:02, 10:07 & nhận; cửa sổ 10:00--10:05 và 10:05--10:10 có cnt = 1 & 10:07 & 09:57 \\ \hline
+1 & 10:21        & nhận; mở cửa sổ 10:20--10:25                          & 10:21 & 10:11 \\ \hline
+2 & \textcolor{cKafka}{10:04} & \textcolor{cKafka}{10:04 $<$ 10:11: quá muộn, bị bỏ}  & 10:21 & 10:11 \\ \hline
+3 & 10:15        & 10:15 $\ge$ 10:11: nhận vào cửa sổ 10:15--10:20       & 10:21 & 10:11 \\ \hline
+\end{tabular}
+\caption{Watermark 10 phút qua bốn batch (dữ liệu minh hoạ, chế độ \texttt{update} hoặc
+\texttt{append}). Bản ghi 10:04 đến sau khi đã thấy 10:21 nên bị loại; bản ghi 10:15 tuy cũng
+đến muộn nhưng vẫn trong khoảng cho phép 10 phút nên được nhận.}
+\end{table}
+
+Sau batch 1, các cửa sổ kết thúc trước watermark 10:11 (10:00--10:05 và 10:05--10:10) được
+coi là đã ``chốt'': ở chế độ \texttt{append} chúng mới được xuất ra lúc này, và Spark có thể
+xoá state của chúng. Ở chế độ \texttt{complete} mà bài này dùng, Spark phải giữ mọi cửa sổ để
+in lại toàn bộ bảng, nên không có cửa sổ nào bị chốt và bản ghi 10:04 vẫn được cộng vào
+(xem nhận xét cuối mục).
+
 \begin{lstlisting}[language=Python, caption={Đếm theo cửa sổ và xếp hạng top 3.}]
 counts = (src.ratings.withWatermark("eventTime", WATERMARK)    # "10 minutes"
           .groupBy(F.window("eventTime", WINDOW), "movieId")   # "5 minutes"
@@ -472,6 +501,49 @@ StreamingSymmetricHashJoin [movieId], [tagMovieId], Inner, ...
           kiện như \texttt{tagTime BETWEEN ratingTime AND ratingTime + INTERVAL 1 HOUR}. Tuy
           nhiên trên bộ dữ liệu này, tags bắt đầu từ 2006 còn ratings đầu stream ở 1996,
           nên điều kiện đó sẽ gần như không cho cặp nào trong thời gian chạy demo.
+\end{itemize}
+
+\section{Kết luận}
+
+\subsection{Tóm tắt}
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{|l|>{\raggedright\arraybackslash}p{3.6cm}|l|>{\raggedright\arraybackslash}p{6.4cm}|}
+\hline
+\textbf{Bài} & \textbf{Kỹ thuật} & \textbf{Chế độ} & \textbf{Kết quả} \\ \hline
+Ex 1 & \texttt{readStream} + \texttt{foreachBatch} & append & Hai stream ratings, tags được giải mã đúng, 100 bản ghi mỗi trigger. \\ \hline
+Ex 2 & join với bảng tĩnh + \texttt{explode} & complete & Bảng xếp hạng thể loại cập nhật sau mỗi batch; Drama và Comedy luôn dẫn đầu. \\ \hline
+Ex 3 & watermark + cửa sổ 5 phút + \texttt{foreachBatch} & complete & Tối đa 3 phim mỗi cửa sổ, số cửa sổ tăng dần qua các batch. \\ \hline
+Ex 4 & stream-stream join & append & Ghép tag mới với mọi rating cũ của cùng phim đang có trong state. \\ \hline
+\end{tabular}
+\caption{Tóm tắt Lab 2.}
+\end{table}
+
+\subsection{Khó khăn và cách xử lý}
+\begin{itemize}
+    \item \textbf{Không dùng được \texttt{dense\_rank} trên streaming DataFrame:} chuyển việc
+          xếp hạng vào \texttt{foreachBatch}, nơi mỗi batch là một DataFrame tĩnh.
+    \item \textbf{Dữ liệu năm 1996 quá thưa} so với cửa sổ 5 phút, nên \texttt{cnt} hầu như
+          bằng 1: thứ hạng được quyết định bởi tiêu chí phụ \texttt{movieId}, giúp kết quả luôn
+          lặp lại được.
+    \item \textbf{Số batch phụ thuộc vào tốc độ máy:} mỗi bài chỉ chạy trong một khoảng thời
+          gian cố định, nên khi chạy lại trên server đang bận, số batch có thể ít hơn. Nội dung
+          của từng batch vẫn giống nhau vì \texttt{maxOffsetsPerTrigger} cố định 100 bản ghi.
+    \item \textbf{Dừng query giữa chừng:} trong một lần chạy lại, query Exercise 3 báo lỗi
+          \texttt{StackOver\-flowError} ở luồng thực thi ngay khi bị dừng giữa một batch. Các
+          batch trước đó đã in đầy đủ và đúng; lỗi chỉ xảy ra lúc dừng, không ảnh hưởng kết quả.
+\end{itemize}
+
+\subsection{Bài học rút ra}
+\begin{itemize}
+    \item Structured Streaming cho phép viết truy vấn streaming gần giống truy vấn batch, nhưng
+          cần hiểu rõ chế độ xuất: chế độ quyết định bảng kết quả được in ra thế nào và state có
+          được dọn hay không.
+    \item Watermark chỉ có tác dụng dọn state ở chế độ \texttt{update}/\texttt{append}; với
+          stream-stream join, cần thêm ràng buộc thời gian giữa hai stream để state không tăng mãi.
+    \item Giới hạn số bản ghi mỗi trigger giúp quan sát được từng micro-batch, rất hữu ích khi
+          kiểm tra và trình bày kết quả.
 \end{itemize}
 
 \appendix

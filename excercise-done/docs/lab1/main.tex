@@ -533,6 +533,49 @@ của một bộ phim cụ thể. Kết quả chỉ cho biết vài bộ phim b�
 hiếm. Muốn rút ra kết luận về tag, cần đặt ngưỡng tối thiểu cho số phim và số lượt đánh
 giá của mỗi tag, rồi so sánh với điểm trung bình chung.
 
+\section{Tổng kết}
+
+\subsection{Tóm tắt kết quả}
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{|>{\raggedright\arraybackslash}p{4.2cm}|>{\raggedright\arraybackslash}p{9.6cm}|}
+\hline
+\textbf{Yêu cầu} & \textbf{Kết quả} \\ \hline
+Kết nối cụm 3 broker & Cả 3 broker hoạt động; mỗi topic có 3 partition. \\ \hline
+Lỗi định dạng dữ liệu & Cột \texttt{value} là mảng byte; giải mã qua chuỗi JSON,
+\texttt{from\_json} và \texttt{try\_cast}. Không có bản ghi hỏng hay trùng. \\ \hline
+Top 5 phim (hơn 30 lượt) & Dẫn đầu là \emph{Shawshank Redemption} (4.429 điểm, 317 lượt). \\ \hline
+5 tag điểm thấp nhất & \texttt{symbolic}, \texttt{stage}, \texttt{tokyo}, \texttt{snl},
+\texttt{jungle}, đều chỉ gắn với 1 phim. \\ \hline
+Tag có làm phim bị đánh giá thấp? & Không đủ cơ sở: điểm của tag thực chất là điểm của một
+phim; khi đòi hỏi tag gắn với ít nhất 5 phim, cả 5 tag trên đều biến mất. \\ \hline
+\end{tabular}
+\caption{Tóm tắt kết quả Lab 1.}
+\end{table}
+
+\subsection{Khó khăn và cách xử lý}
+\begin{itemize}
+    \item \textbf{Dữ liệu từ Kafka không có cột như mong đợi:} Kafka chỉ chuyển mảng byte.
+          Nhóm giải mã theo nhiều bước và dùng \texttt{try\_cast} để một bản ghi hỏng không
+          làm hỏng cả job.
+    \item \textbf{Phụ thuộc vào cụm của lớp:} để không phụ thuộc vào việc cụm của lớp có truy cập
+          được hay không, nhóm tự dựng cụm
+          dự phòng 3 broker bằng Docker Compose và đọc địa chỉ broker từ biến môi trường
+          \texttt{BOOTSTRAP}, nên cùng một mã nguồn chạy được trên cả hai cụm.
+    \item \textbf{Kết quả không ổn định khi bằng điểm:} thêm tiêu chí phụ khi sắp xếp
+          (số lượt đánh giá, rồi \texttt{movieId} hoặc tên tag) để mọi lần chạy cho cùng một
+          thứ tự.
+\end{itemize}
+
+\subsection{Bài học rút ra}
+\begin{itemize}
+    \item Kafka không kiểm tra nội dung bản ghi: producer và consumer phải thống nhất định
+          dạng, và consumer phải tự kiểm tra dữ liệu.
+    \item Một thống kê chỉ đáng tin khi có đủ dữ liệu phía sau: trước khi kết luận về một
+          nhóm (tag, phim), cần xem nhóm đó có bao nhiêu phần tử và bao nhiêu lượt đánh giá.
+\end{itemize}
+
 \appendix
 \section{Mã nguồn và cách chạy}
 

@@ -497,6 +497,47 @@ các phim thật sự gây chia rẽ (đỏ).}
           trung bình chỉ 2.797), nên tỉ lệ cặp phân cực là thước đo tranh cãi phù hợp hơn.
 \end{enumerate}
 
+\section{Kết luận}
+
+\subsection{Tóm tắt}
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{|l|>{\raggedright\arraybackslash}p{3.4cm}|>{\raggedright\arraybackslash}p{8.0cm}|}
+\hline
+\textbf{Bài} & \textbf{Phép toán đồ thị} & \textbf{Kết luận chính} \\ \hline
+Ex 1 & in-degree, weighted in-degree & Có popularity bias: chỉ 6/20 phim phổ biến nhất nằm trong
+nhóm điểm cao nhất; weighted in-degree gần như trùng in-degree (tương quan 0.993). \\ \hline
+Ex 2 & PageRank & 16/20 phim trùng với top in-degree; PageRank ưu tiên phim được nhiều người
+dùng ``nhẹ'' đánh giá. \\ \hline
+Ex 3 & motif \texttt{(a)->(m); (b)->(m)} & Đếm thô số cặp phân cực chủ yếu đo độ phổ biến; tỉ
+lệ cặp phân cực mới chỉ ra phim gây chia rẽ thật sự. \\ \hline
+\end{tabular}
+\caption{Tóm tắt Lab 3.}
+\end{table}
+
+\subsection{Khó khăn và cách xử lý}
+\begin{itemize}
+    \item \textbf{Số cặp trong motif tăng theo bình phương:} một phim có $n$ người đánh giá
+          sinh ra $n(n-1)$ cặp có thứ tự. Nhóm lọc \texttt{a.id < b.id} ngay sau
+          \texttt{find} để mỗi cặp chỉ được đếm một lần và loại cặp một user với chính mình,
+          rồi lọc độ chênh lệch trước khi gom nhóm.
+    \item \textbf{Hai loại đỉnh trong cùng một đồ thị:} user và phim có thể trùng số id, nên
+          nhóm đặt id dạng chuỗi có tiền tố (\texttt{u1}, \texttt{m1}) để tránh nhầm đỉnh.
+    \item \textbf{Đếm thô dễ gây hiểu nhầm:} cả in-degree lẫn số cặp phân cực đều thiên về
+          phim phổ biến; nhóm bổ sung các chỉ số chuẩn hoá (điểm trung bình, tỉ lệ cặp phân
+          cực) để so sánh công bằng hơn.
+\end{itemize}
+
+\subsection{Bài học rút ra}
+\begin{itemize}
+    \item Mô hình hoá dữ liệu đánh giá thành đồ thị hai phía giúp diễn đạt tự nhiên các câu
+          hỏi như ``phim nào nhiều người xem'' (in-degree), ``phim nào quan trọng'' (PageRank)
+          hay ``hai người nào bất đồng'' (motif).
+    \item Mỗi độ đo trả lời một câu hỏi khác nhau: độ phổ biến không đồng nghĩa với chất
+          lượng, và số lượng tuyệt đối cần được chuẩn hoá trước khi so sánh.
+\end{itemize}
+
 \appendix
 \section{Mã nguồn và cách chạy}
 

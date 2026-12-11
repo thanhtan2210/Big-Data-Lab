@@ -77,7 +77,7 @@ def load_csv_frames(spark: SparkSession) -> dict[str, DataFrame]:
 
 
 def write_topic(df: DataFrame, topic: str) -> None:
-    """Ghi mỗi dòng thành một chuỗi JSON trong cột `value` của Kafka."""
+    """Ghi mỗi dòng thành một chuỗi JSON."""
     (df.selectExpr("to_json(struct(*)) AS value")
        .write.format("kafka")
        .option("kafka.bootstrap.servers", BOOTSTRAP)

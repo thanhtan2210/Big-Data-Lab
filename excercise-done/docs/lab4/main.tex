@@ -148,6 +148,27 @@ Hồi quy logistic học một trọng số $w_j$ cho mỗi chiều và tính x�
 Vì $x$ là one-hot, $w^{T}x$ thực chất là tổng của ba phần: \emph{độ dễ tính} của user,
 \emph{độ được yêu thích} của phim, và trọng số của các thể loại mà phim thuộc về.
 
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.72\textwidth, height=5.2cm, xmin=-6, xmax=6, ymin=0, ymax=1.05,
+             xlabel={$z = w^{T}x + b$}, ylabel={$P(\text{thích})$},
+             axis x line*=bottom, axis y line*=left, ytick={0,0.5,1}, clip=false]
+    \addplot[cSpark, very thick, domain=-6:6, samples=100] {1/(1+exp(-x))};
+    \addplot[cGray, dashed] coordinates {(-6,0.5) (6,0.5)};
+    \node[lbl, anchor=south west] at (axis cs:-6,0.5) {ngưỡng 0.5};
+    \addplot[only marks, mark=*, mark size=2.4pt, cKafka] coordinates
+        {(2.944,0.9501) (0.029,0.5073) (1.380,0.7990)};
+    \node[lbl, anchor=south east, text=cKafka] at (axis cs:2.944,0.9501) {user 1: 0.95};
+    \node[lbl, anchor=north west, text=cKafka] at (axis cs:0.15,0.50) {user 10: 0.51};
+    \node[lbl, anchor=north west, text=cKafka] at (axis cs:1.5,0.78) {user 155: 0.80};
+\end{axis}
+\end{tikzpicture}
+\caption{Hàm sigmoid đổi điểm tuyến tính $z$ thành xác suất. Ba chấm là ba dự đoán cho phim
+Toy Story ở bảng kết quả bên dưới: $z$ càng lớn, mô hình càng chắc user thích phim; $z$ gần 0
+(user 10) nghĩa là mô hình gần như không chắc chắn.}
+\end{figure}
+
 \begin{lstlisting}[language=Python, caption={Pipeline phân loại.}]
 def classification_pipeline():
     return Pipeline(stages=[
@@ -167,7 +188,7 @@ model, seconds = timed(classification_pipeline().fit, train)
 auc = BinaryClassificationEvaluator(labelCol="label").evaluate(model.transform(test))
 \end{lstlisting}
 
-\textbf{Kết quả:} \textbf{AUC trên tập kiểm tra = 0.7749} (huấn luyện 68.7 giây).
+\textbf{Kết quả:} \textbf{AUC trên tập kiểm tra = 0.7749} (huấn luyện 68.6 giây).
 
 \textbf{AUC} (diện tích dưới đường ROC) là xác suất mô hình cho một lượt ``thích'' ngẫu nhiên
 xác suất cao hơn một lượt ``không thích'' ngẫu nhiên: 0.5 là đoán bừa, 1.0 là phân biệt hoàn
@@ -224,6 +245,59 @@ $k = 5$ và $k = 10$. Chất lượng cụm được đo bằng silhouette (\tex
 \end{tikzpicture}
 \caption{Vector thể loại 0/1 của ba phim (một phần trong 20 chiều). Toy Story và Jumanji có
 nhiều chiều chung nên gần nhau, Heat nằm xa cả hai.}
+\end{figure}
+
+\textbf{Ví dụ tính khoảng cách.} KMeans dùng khoảng cách Euclid. Với vector 0/1, bình phương
+khoảng cách chính là \emph{số thể loại mà đúng một trong hai phim có}:
+\begin{itemize}
+    \item Toy Story (Adventure, Animation, Children, Comedy, Fantasy) và Jumanji (Adventure,
+          Children, Fantasy) khác nhau ở Animation, Comedy: $d = \sqrt{2} \approx 1.41$.
+    \item Jumanji và Heat (Action, Crime, Thriller) không chung thể loại nào:
+          $d = \sqrt{3+3} \approx 2.45$.
+    \item Toy Story và Heat: $d = \sqrt{5+3} \approx 2.83$.
+\end{itemize}
+Vì vậy Toy Story và Jumanji dễ rơi vào cùng một cụm, còn Heat dễ rơi vào cụm khác. Ở kết quả
+bên dưới, Toy Story nằm trong cụm 6 có ba thể loại chính Adventure, Children, Fantasy, cũng
+chính là ba thể loại của Jumanji.
+
+KMeans lặp lại hai bước cho tới khi các tâm cụm gần như không di chuyển nữa:
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[pt/.style={circle, inner sep=1.6pt}, ctr/.style={star, star points=5,
+                    inner sep=1.6pt, draw=black}]
+    \foreach \dx/\title in {0/{Khởi tạo $k$ tâm}, 4.6/{Bước 1: gán điểm vào tâm gần nhất},
+                            9.2/{Bước 2: dời tâm về trung bình cụm}} {
+        \draw[black!25, rounded corners] (\dx-0.2,-0.3) rectangle (\dx+3.8,3.0);
+        \node[lbl, align=center, text width=3.9cm] at (\dx+1.8,3.35) {\title};
+    }
+    % các điểm dữ liệu (giống nhau ở 3 khung)
+    \def\A{0.5/0.6, 0.9/1.1, 0.4/1.4, 1.2/0.5, 1.0/1.7}
+    \def\B{2.6/2.1, 3.1/2.5, 2.8/1.6, 3.3/1.9, 2.5/2.4}
+    \foreach \x/\y in \A { \node[pt, fill=black!45] at (\x,\y) {}; }
+    \foreach \x/\y in \B { \node[pt, fill=black!45] at (\x,\y) {}; }
+    \node[ctr, fill=cSpark] at (0.6,2.2) {};
+    \node[ctr, fill=cKafka] at (3.4,0.9) {};
+    % bước 1
+    \foreach \x/\y in \A { \node[pt, fill=cSpark!80] at (4.6+\x,\y) {}; }
+    \foreach \x/\y in \B { \node[pt, fill=cKafka!80] at (4.6+\x,\y) {}; }
+    \node[ctr, fill=cSpark] at (5.2,2.2) {};
+    \node[ctr, fill=cKafka] at (8.0,0.9) {};
+    % bước 2
+    \foreach \x/\y in \A { \node[pt, fill=cSpark!80] at (9.2+\x,\y) {}; }
+    \foreach \x/\y in \B { \node[pt, fill=cKafka!80] at (9.2+\x,\y) {}; }
+    \node[ctr, fill=cSpark] (c1) at (10.0,1.06) {};
+    \node[ctr, fill=cKafka] (c2) at (12.06,2.10) {};
+    \draw[->, cSpark, thick, dashed] (9.8,2.2) -- (c1);
+    \draw[->, cKafka, thick, dashed] (12.6,0.9) -- (c2);
+    % mũi tên lặp
+    \draw[arr] (3.7,1.3) -- (4.5,1.3);
+    \draw[arr] (8.3,1.3) -- (9.1,1.3);
+    \draw[arr, rounded corners] (11.0,-0.3) -- (11.0,-0.7) -- node[below, lbl]
+        {lặp lại bước 1--2 cho tới khi tâm không đổi} (6.4,-0.7) -- (6.4,-0.3);
+\end{tikzpicture}
+\caption{Hai bước của KMeans trên dữ liệu 2 chiều (minh hoạ, $k = 2$). Với phim, mỗi điểm là
+một vector 20 chiều và $k = 5$ hoặc $10$, nhưng thuật toán giống hệt.}
 \end{figure}
 
 \textbf{Silhouette} của một điểm $i$ so sánh khoảng cách trung bình tới các điểm cùng cụm
@@ -368,6 +442,44 @@ phương tối thiểu có nghiệm đóng, và ngược lại. ALS (\emph{Alter
 phiên giải hai bài toán đó, và mỗi bước song song hoá được theo từng user hoặc từng phim.
 $\lambda$ lớn giữ vector nhỏ, giảm overfit; \texttt{rank} là số chiều của vector ẩn.
 
+\textbf{Ví dụ tính tay (rank = 2).} Giả sử sau khi huấn luyện, hai chiều ẩn tình cờ mang ý
+nghĩa ``mức độ hành động'' và ``mức độ lãng mạn''. Ba user và ba phim có vector như sau:
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{|l|c||l|c|}
+\hline
+\textbf{User} & $U_u$ (hành động, lãng mạn) & \textbf{Phim} & $V_m$ (hành động, lãng mạn) \\ \hline
+An   & (2.0, 0.2) & A: phim hành động       & (2.0, 0.1) \\ \hline
+Bình & (0.3, 1.8) & B: phim tình cảm        & (0.2, 2.2) \\ \hline
+Chi  & (1.5, 1.0) & C: hành động lãng mạn   & (1.2, 1.3) \\ \hline
+\end{tabular}
+\caption{Vector ẩn của ba user và ba phim (dữ liệu minh hoạ).}
+\end{table}
+
+Ví dụ: dự đoán của An cho phim C là $2.0 \times 1.2 + 0.2 \times 1.3 = 2.66$. Tính tương tự cho
+mọi cặp:
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{|l|c|c|c|}
+\hline
+ & \textbf{Phim A} & \textbf{Phim B} & \textbf{Phim C} \\ \hline
+An   & \textbf{4} (dự đoán 4.02) & \textbf{1} (dự đoán 0.84) & \textcolor{cSpark}{? $\rightarrow$ 2.66} \\ \hline
+Bình & \textcolor{cSpark}{? $\rightarrow$ 0.78} & \textbf{4} (dự đoán 4.02) & \textbf{3} (dự đoán 2.70) \\ \hline
+Chi  & \textbf{3} (dự đoán 3.10) & \textcolor{cSpark}{? $\rightarrow$ 2.50} & \textcolor{cSpark}{? $\rightarrow$ 3.10} \\ \hline
+\end{tabular}
+\caption{Số in đậm là rating đã biết, ô ``?'' là ô cần dự đoán. Dự đoán trên các ô đã biết gần
+với rating thật, nên các vector ẩn ``giải thích'' được dữ liệu.}
+\end{table}
+
+Từ đó: với Chi, phim C (3.10) nên được gợi ý trước phim B (2.50); còn với Bình, thích phim
+tình cảm, phim A chỉ được 0.78 nên sẽ không được gợi ý. Trong bài, ALS học $U$ và $V$ với
+10 chiều thay vì 2, và các chiều này không có tên rõ ràng như ví dụ, nhưng cách dự đoán và
+gợi ý hoàn toàn giống nhau.
+
 \begin{lstlisting}[language=Python, caption={Huấn luyện ALS và gợi ý phim.}]
 train, test = (ratings.select("userId", "movieId", "rating")
                .randomSplit(TRAIN_TEST_SPLIT, seed=SEED))
@@ -388,7 +500,7 @@ def show_recommendations(spark, model, movies, label):
                        .join(movies.select("movieId", "title"), "movieId"))
 \end{lstlisting}
 
-\textbf{Kết quả:} \textbf{RMSE trên tập kiểm tra = 0.8802} (huấn luyện 36.7 giây).
+\textbf{Kết quả:} \textbf{RMSE trên tập kiểm tra = 0.8802} (huấn luyện 28.5 giây).
 
 \begin{table}[H]
 \centering
@@ -517,8 +629,8 @@ best_rmse = base.evaluator.evaluate(cv_model.bestModel.transform(base.test))
 \begin{tabular}{|l|r|r|}
 \hline
  & \textbf{RMSE kiểm tra} & \textbf{Thời gian} \\ \hline
-Trước (rank 10, regParam 0.1) & 0.8802 & 36.7 giây \\ \hline
-Sau (rank 10, regParam 0.2)   & 0.8783 & 659.6 giây \\ \hline
+Trước (rank 10, regParam 0.1) & 0.8802 & 28.5 giây \\ \hline
+Sau (rank 10, regParam 0.2)   & 0.8783 & 611.7 giây \\ \hline
 \end{tabular}
 \caption{So sánh trước và sau tinh chỉnh.}
 \end{table}
@@ -534,7 +646,52 @@ Sau (rank 10, regParam 0.2)   & 0.8783 & 659.6 giây \\ \hline
     \item RMSE của cross-validation (khoảng 0.90) cao hơn RMSE trên tập kiểm tra (0.88) vì mỗi
           fold chỉ huấn luyện trên 2/3 tập huấn luyện.
     \item \textbf{Có đáng không?} Không: RMSE chỉ giảm 0.002 (khoảng 0.2\%), trong khi thời gian
-          huấn luyện tăng khoảng 18 lần (từ 37 giây lên 660 giây).
+          huấn luyện tăng khoảng 21 lần (từ 29 giây lên 612 giây).
+\end{itemize}
+
+\section{Kết luận}
+
+\subsection{Tóm tắt kết quả}
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{|l|l|p{6.6cm}|}
+\hline
+\textbf{Bài} & \textbf{Kết quả chính} & \textbf{Ý nghĩa} \\ \hline
+Ex 1 & AUC = 0.7749 & Chỉ với id user, id phim và thể loại, mô hình tuyến tính đã phân
+biệt khá tốt lượt ``thích'' và ``không thích''. \\ \hline
+Ex 2 & $k = 10$, silhouette 0.3416 & Các cụm dễ đặt tên (hoạt hình gia đình, kinh dị, \ldots)
+nhưng chồng lấn nhau vì một phim mang nhiều thể loại. \\ \hline
+Ex 3 & RMSE = 0.8802 & Trung bình dự đoán lệch khoảng 0.9 sao; gợi ý cá nhân hoá được cho
+từng user. \\ \hline
+Ex 4 & RMSE = 0.8783 & Tinh chỉnh chỉ cải thiện 0.2\% nhưng tốn gấp khoảng 21 lần thời
+gian. \\ \hline
+\end{tabular}
+\caption{Tóm tắt kết quả Lab 4.}
+\end{table}
+
+\subsection{Khó khăn và cách xử lý}
+\begin{itemize}
+    \item \textbf{ALS với \texttt{nonnegative=True} quá chậm} trên máy 4 lõi (hơn 7.5 phút một
+          lần huấn luyện): nhóm bỏ ràng buộc này, chấp nhận dự đoán có thể vượt quá 5.
+    \item \textbf{RMSE bằng \texttt{NaN}} khi tập kiểm tra có user hoặc phim không xuất hiện
+          trong tập huấn luyện: dùng \texttt{coldStartStrategy="drop"}.
+    \item \textbf{CrossValidator chạy lâu} (18 lần huấn luyện): giới hạn lưới còn 6 bộ tham số,
+          chạy song song 2 mô hình (\texttt{parallelism=2}) và đặt checkpoint cho ALS để tránh
+          lineage quá dài.
+    \item \textbf{Kết quả lặp lại được:} mọi bước ngẫu nhiên (\texttt{randomSplit}, KMeans, ALS,
+          CrossValidator) đều dùng \texttt{seed = 42}. Nhóm đã chạy lại toàn bộ Lab 4 sau khi sửa
+          mã nguồn và nhận đúng các con số trong báo cáo (chỉ thời gian chạy thay đổi).
+\end{itemize}
+
+\subsection{Bài học rút ra}
+\begin{itemize}
+    \item \texttt{Pipeline} giúp gói toàn bộ các bước tiền xử lý và mô hình thành một đối tượng,
+          nên cùng một phép biến đổi được áp dụng nhất quán cho tập huấn luyện và tập kiểm tra.
+    \item Chọn đúng biểu diễn dữ liệu quan trọng như chọn mô hình: id phải được one-hot, thể
+          loại phải thành vector 0/1, rating thưa phải dùng phân rã ma trận.
+    \item Tinh chỉnh siêu tham số nên cân nhắc chi phí: khi mô hình mặc định đã tốt, lợi ích
+          của việc tìm kiếm lưới có thể không xứng với thời gian bỏ ra.
 \end{itemize}
 
 \appendix
