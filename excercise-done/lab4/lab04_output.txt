@@ -1,4 +1,4 @@
-# python lab04.py ex1 ex2  (lần chạy đầu, dừng trước Exercise 3)
+# python lab04.py   (chạy toàn bộ ex1 -> ex4 trong một lần)
 ratings: 100836 | movies: 9742 | tags: 3683
 root
  |-- movieId: integer (nullable = true)
@@ -8,7 +8,9 @@ root
  |    |-- element: string (containsNull = false)
 
 train=80886 test=19950 | tỉ lệ nhãn 1: 0.482
-AUC trên tập test: 0.7749 (huấn luyện 68.7s)
+
+AUC trên tập test: 0.7749 (huấn luyện 68.6s)
+
 +------+-------+----------------+------+-------------+
 |userId|movieId|title           |p_like|actual_rating|
 +------+-------+----------------+------+-------------+
@@ -20,6 +22,7 @@ AUC trên tập test: 0.7749 (huấn luyện 68.7s)
 k=5: silhouette = 0.3160
 k=10: silhouette = 0.3416
 k tốt hơn: 10
+
 +-------+--------+------------------------------+----------------------------------------------------------------------------------------------------------------------------+
 |cluster|n_movies|top_genres                    |example_titles                                                                                                              |
 +-------+--------+------------------------------+----------------------------------------------------------------------------------------------------------------------------+
@@ -35,31 +38,9 @@ k tốt hơn: 10
 |9      |287     |[Animation, Children, Comedy] |[Beauty and the Beast (1991), Nightmare Before Christmas, The (1993), Chicken Run (2000)]                                   |
 +-------+--------+------------------------------+----------------------------------------------------------------------------------------------------------------------------+
 
+RMSE trên tập test: 0.8802 (huấn luyện 28.5s)
 Top-5 phim gợi ý (ALS mặc định):
-+-------+------+----+---------+--------------------------------------------------+
-|movieId|userId|rank|predicted|                                             title|
-+-------+------+----+---------+--------------------------------------------------+
-|  33649|     1|   1|    6.077|                                Saving Face (2004)|
-|    945|     1|   2|    6.039|                                    Top Hat (1935)|
-|  96004|     1|   3|    5.793|Dragon Ball Z: The History of Trunks (Doragon b...|
-|  68945|     1|   4|    5.793|Neon Genesis Evangelion: Death & Rebirth (Shin ...|
-|   3379|     1|   5|    5.793|                               On the Beach (1959)|
-|  86320|    10|   1|    5.463|                                Melancholia (2011)|
-| 179819|    10|   2|    4.688|                   Star Wars: The Last Jedi (2017)|
-|  87234|    10|   3|    4.659|                                  Submarine (2010)|
-|  71579|    10|   4|    4.506|                              Education, An (2009)|
-|  69069|    10|   5|    4.491|                                   Fired Up (2009)|
-|   5075|   155|   1|     5.62|                                Waydowntown (2000)|
-|   7842|   155|   2|    5.342|                                       Dune (2000)|
-|   3404|   155|   3|     5.32|                                    Titanic (1953)|
-|   3086|   155|   4|    5.143|                           Babes in Toyland (1934)|
-|  33649|   155|   5|    5.097|                                Saving Face (2004)|
-+-------+------+----+---------+--------------------------------------------------+
 
-
-# python lab04.py ex3 ex4
-RMSE trên tập test: 0.8802 (huấn luyện 36.7s)
-Top-5 phim gợi ý (ALS mặc định):
 +-------+------+----+---------+--------------------------------------------------+
 |movieId|userId|rank|predicted|                                             title|
 +-------+------+----+---------+--------------------------------------------------+
@@ -86,10 +67,12 @@ rank=20 regParam=0.10 -> RMSE trung bình 3 fold = 0.9275
 rank=10 regParam=0.10 -> RMSE trung bình 3 fold = 0.9284
 rank=10 regParam=0.05 -> RMSE trung bình 3 fold = 1.0175
 rank=20 regParam=0.05 -> RMSE trung bình 3 fold = 1.0295
+
 Tham số tốt nhất: rank=10, regParam=0.2
 RMSE test trước tinh chỉnh: 0.8802 | sau tinh chỉnh: 0.8783 | chênh lệch: +0.0020
-Thời gian: 1 lần huấn luyện 36.7s | CrossValidator 659.6s (6 bộ tham số x 3 fold)
+Thời gian: 1 lần huấn luyện 28.5s | CrossValidator 611.7s (6 bộ tham số x 3 fold)
 Top-5 phim gợi ý (ALS sau tinh chỉnh):
+
 +-------+------+----+---------+--------------------------------------------------+
 |movieId|userId|rank|predicted|                                             title|
 +-------+------+----+---------+--------------------------------------------------+
@@ -109,4 +92,3 @@ Top-5 phim gợi ý (ALS sau tinh chỉnh):
 |  68945|   155|   4|    4.992|Neon Genesis Evangelion: Death & Rebirth (Shin ...|
 |   3379|   155|   5|    4.992|                               On the Beach (1959)|
 +-------+------+----+---------+--------------------------------------------------+
-

@@ -8,6 +8,34 @@
 \makecover{Lab 1 Assignment}{Kafka \& Spark Tutorial}
 \newpage
 
+\section{Tổng quan}
+
+Lab 1 làm quen với hai thành phần chính của một hệ thống xử lý dữ liệu lớn:
+\textbf{Apache Kafka} (nơi lưu và phân phối luồng bản ghi) và \textbf{Apache Spark} (nơi
+đọc và phân tích dữ liệu). Bộ dữ liệu MovieLens được đưa vào 3 topic của Kafka; nhiệm vụ
+của nhóm là dùng Spark đọc lại các topic đó và trả lời 4 câu hỏi:
+
+\begin{enumerate}
+    \item Kết nối tới cụm Kafka gồm 3 broker và đọc dữ liệu từ 3 topic.
+    \item Tìm lỗi định dạng khi đọc dữ liệu từ Kafka, giải thích nguyên nhân và cách xử lý.
+    \item Tìm 5 phim có điểm trung bình cao nhất trong các phim có hơn 30 lượt đánh giá.
+    \item Tìm 5 tag gắn với điểm trung bình thấp nhất, rồi đánh giá xem kết quả đó có cho
+          phép kết luận ``phim mang tag này bị chấm thấp'' hay không.
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=4mm and 5mm, every node/.style={font=\footnotesize}]
+    \node[blk=cKafka, minimum width=22mm] (s1) {\textbf{Bước 1}\\Kết nối\\3 broker};
+    \node[blk=cGray, minimum width=22mm, right=of s1] (s2) {\textbf{Bước 2}\\Đọc topic\\(binary)};
+    \node[blk=cSpark, minimum width=22mm, right=of s2] (s3) {\textbf{Bước 3}\\Giải mã JSON,\\làm sạch};
+    \node[blk=cData, minimum width=22mm, right=of s3] (s4) {\textbf{Bước 4}\\Top 5 phim};
+    \node[blk=cOut, minimum width=22mm, right=of s4] (s5) {\textbf{Bước 5}\\Tag thấp điểm\\+ kiểm chứng};
+    \foreach \a/\b in {s1/s2, s2/s3, s3/s4, s4/s5} \draw[arr] (\a) -- (\b);
+\end{tikzpicture}
+\caption{Các bước thực hiện trong \texttt{lab01.py}, tương ứng với các mục của báo cáo.}
+\end{figure}
+
 \section{Môi trường và dữ liệu}
 
 \subsection{Môi trường thực thi}
@@ -25,6 +53,29 @@
           \texttt{broker-3:9092}.
 \end{itemize}
 
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=5mm and 7mm]
+    \node[blk=cGray] (csv) {MovieLens\\[-1pt]\footnotesize CSV};
+    \node[blk=cSpark, right=of csv] (prod) {\texttt{push\_to\_kafka}\\[-1pt]\footnotesize producer};
+    \node[blk=cKafka, right=13mm of prod, yshift=13mm, minimum width=16mm] (b1) {broker-1};
+    \node[blk=cKafka, below=2.5mm of b1, minimum width=16mm] (b2) {broker-2};
+    \node[blk=cKafka, below=2.5mm of b2, minimum width=16mm] (b3) {broker-3};
+    \node[grp=cKafka, fit=(b1)(b2)(b3), label={[lbl,name=klab]above:Kafka 4.4.0 (KRaft)}] (k) {};
+    \node[blk=cData, right=10mm of k] (spark) {Spark 4.1.0\\[-1pt]\footnotesize\texttt{lab01.py}};
+    \node[blk=cOut, right=of spark] (out) {Top 5 phim\\[-1pt]Tag thấp điểm};
+    \draw[arr] (csv) -- (prod);
+    \draw[arr] (prod) -- node[lbl, above]{JSON} (k);
+    \draw[arr] (k) -- node[lbl, above]{\texttt{read}} (spark);
+    \draw[arr] (spark) -- (out);
+    \begin{scope}[on background layer]
+        \node[grp, fill=black!3, fit=(prod)(k)(spark)(klab), inner sep=7pt,
+              label={[lbl]below:Server Linux --- Docker Compose (cùng một mạng Docker)}] {};
+    \end{scope}
+\end{tikzpicture}
+\caption{Kiến trúc thực thi: dữ liệu CSV được ghi vào cụm Kafka 3 broker, Spark đọc lại để phân tích.}
+\end{figure}
+
 \subsection{Dữ liệu}
 Dữ liệu là bộ \textbf{MovieLens small} gồm 3 topic:
 
@@ -40,6 +91,23 @@ Dữ liệu là bộ \textbf{MovieLens small} gồm 3 topic:
 \caption{Ba topic dữ liệu MovieLens trên Kafka.}
 \end{table}
 
+Mỗi bản ghi trong Kafka là \textbf{một dòng của file CSV được mã hoá thành chuỗi JSON}.
+Ví dụ một bản ghi của mỗi topic:
+
+\begin{lstlisting}
+ratings: {"userId":4,"movieId":2762,"rating":4.0,"timestamp":964539986}
+movies:  {"movieId":1,"title":"Toy Story (1995)","genres":"Adventure|Animation|Children|Comedy|Fantasy"}
+tags:    {"userId":474,"movieId":3181,"tag":"shakespeare","timestamp":1137179352}
+\end{lstlisting}
+
+\begin{itemize}
+    \item \texttt{rating} nằm trong thang 0.5--5.0, bước 0.5.
+    \item \texttt{timestamp} là số giây kể từ 01/01/1970 (Unix time).
+    \item \texttt{genres} gồm nhiều thể loại nối với nhau bằng ký tự ``\texttt{|}''.
+    \item \texttt{tag} là chuỗi tự do do người dùng nhập, nên cùng một ý có thể viết khác
+          nhau về chữ hoa/thường và khoảng trắng.
+\end{itemize}
+
 Script \texttt{push\_to\_kafka.py} xoá và tạo lại 3 topic (3 partition, hệ số nhân bản 3),
 ghi dữ liệu từ file CSV, sau đó \textbf{đọc lại để đối chiếu số bản ghi}. Bước đối chiếu
 này cần thiết vì thao tác xoá topic trong Kafka là bất đồng bộ: nếu tạo lại topic khi
@@ -52,6 +120,42 @@ movies   csv=   9742 kafka=   9742 OK
 tags     csv=   3683 kafka=   3683 OK
 \end{lstlisting}
 
+\textbf{Topic, partition và bản sao.} Một \emph{topic} trong Kafka được chia thành nhiều
+\emph{partition}; mỗi partition là một dãy bản ghi chỉ ghi nối thêm, mỗi bản ghi có một số
+thứ tự gọi là \emph{offset}. Với hệ số nhân bản 3, mỗi partition có 3 bản sao nằm trên 3
+broker khác nhau: một bản là \emph{leader} nhận đọc/ghi, hai bản còn lại là \emph{follower}
+sao chép từ leader. Khi một broker hỏng, một follower được bầu làm leader mới nên dữ liệu
+không mất và client vẫn đọc được.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=1cm, y=1cm,
+    part/.style={draw=#1!75!black, fill=#1!12, rounded corners=2pt, minimum width=24mm,
+                 minimum height=6mm, font=\footnotesize},
+    lead/.style={part=#1, very thick, fill=#1!35}]
+    \foreach \b/\x in {1/0, 2/4.2, 3/8.4} {
+        \node[grp=cKafka, minimum width=33mm, minimum height=30mm, anchor=north west]
+             (B\b) at (\x, 0) {};
+        \node[font=\small\bfseries, anchor=north] at ($(B\b.north)+(0,-0.12)$) {broker-\b};
+    }
+    % P0: leader trên broker-1, P1: broker-2, P2: broker-3
+    \foreach \b/\x in {1/0, 2/4.2, 3/8.4} {
+        \foreach \p/\y/\c in {0/-1.0/cData, 1/-1.75/cSpark, 2/-2.5/cOut} {
+            \pgfmathtruncatemacro{\isleader}{\b-1==\p ? 1 : 0}
+            \ifnum\isleader=1
+                \node[lead=\c] at (\x+1.65, \y) {P\p\ (leader)};
+            \else
+                \node[part=\c] at (\x+1.65, \y) {P\p\ (follower)};
+            \fi
+        }
+    }
+    \node[lbl, anchor=north west, text width=11.5cm] at (0,-3.15)
+        {Topic \texttt{ratings}: 3 partition (P0, P1, P2) $\times$ hệ số nhân bản 3 $=$ 9 bản sao,
+         mỗi broker làm leader cho đúng một partition.};
+\end{tikzpicture}
+\caption{Cách một topic 3 partition, hệ số nhân bản 3 được phân bố trên 3 broker.}
+\end{figure}
+
 \section{Lấy dữ liệu từ Kafka}
 
 \subsection{Kết nối 3 broker}
@@ -62,10 +166,14 @@ của toàn cụm, nhưng khai báo đủ 3 địa chỉ giúp job vẫn chạy 
 \begin{lstlisting}[language=Python, caption={Kết nối và liệt kê broker.}]
 BOOTSTRAP = os.environ.get("BOOTSTRAP", "localhost:9092,localhost:9192,localhost:9292")
 
-md = AdminClient({"bootstrap.servers": BOOTSTRAP}).list_topics(timeout=10)
-print("Brokers:", sorted(f"{b.id}@{b.host}:{b.port}" for b in md.brokers.values()))
+def check_cluster():
+    metadata = AdminClient({"bootstrap.servers": BOOTSTRAP}).list_topics(timeout=10)
+    brokers = sorted(f"{b.id}@{b.host}:{b.port}" for b in metadata.brokers.values())
+    print("Brokers:", brokers)
+    for topic in TOPICS:
+        print(f"topic {topic}: {len(metadata.topics[topic].partitions)} partitions")
 
-def read_topic(topic):
+def read_topic(spark, topic):
     return (spark.read.format("kafka")
             .option("kafka.bootstrap.servers", BOOTSTRAP)
             .option("subscribe", topic)
@@ -126,20 +234,47 @@ Cách giải mã cần chịu được những trường hợp đó thay vì là
           \texttt{ratings}, \texttt{movieId} với \texttt{movies}.
 \end{enumerate}
 
-\begin{lstlisting}[language=Python, caption={Giải mã và làm sạch dữ liệu.}]
-SCHEMAS = {
-    "ratings": {"userId": "INT", "movieId": "INT", "rating": "DOUBLE", "timestamp": "BIGINT"},
-    "movies":  {"movieId": "INT", "title": "STRING", "genres": "STRING"},
-    "tags":    {"userId": "INT", "movieId": "INT", "tag": "STRING", "timestamp": "BIGINT"},
-}
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=4mm and 6mm, every node/.style={font=\footnotesize}]
+    \node[blk=cKafka, minimum width=20mm] (a) {\texttt{value}\\binary};
+    \node[blk=cGray, right=of a, minimum width=20mm] (b) {chuỗi JSON\\\texttt{cast("string")}};
+    \node[blk=cSpark, right=of b, minimum width=20mm] (c) {struct STRING\\\texttt{from\_json}};
+    \node[blk=cData, right=of c, minimum width=20mm] (d) {cột có kiểu\\\texttt{try\_cast}};
+    \node[blk=cOut, right=of d, minimum width=20mm] (e) {DataFrame sạch\\lọc + bỏ trùng};
+    \foreach \x/\y in {a/b, b/c, c/d, d/e} \draw[arr] (\x) -- (\y);
+    \node[lbl, below=2mm of a] {\texttt{7B 22 75 73 ...}};
+    \node[lbl, below=2mm of b] {\texttt{\{"rating":4.0,...\}}};
+    \node[lbl, below=2mm of c] {\texttt{rating = "4.0"}};
+    \node[lbl, below=2mm of d] {\texttt{rating = 4.0}};
+    \node[lbl, below=2mm of e] {lỗi $\rightarrow$ \texttt{null} $\rightarrow$ loại};
+\end{tikzpicture}
+\caption{Các bước giải mã một bản ghi Kafka, kèm ví dụ giá trị ở mỗi bước.}
+\end{figure}
 
-def parse(topic):
-    cols = SCHEMAS[topic]
-    json_schema = ", ".join(f"`{c}` STRING" for c in cols)
-    return (raw[topic]
+\begin{lstlisting}[language=Python, caption={Giải mã và làm sạch dữ liệu.}]
+def decode(raw, topic):
+    columns = SCHEMAS[topic]   # vd. {"userId": "INT", "rating": "DOUBLE", ...}
+    json_schema = ", ".join(f"`{name}` STRING" for name in columns)
+    return (raw
             .select(F.from_json(F.col("value").cast("string"), json_schema).alias("d"))
-            .select([F.expr(f"try_cast(trim(d.`{c}`) AS {t})").alias(c)
-                     for c, t in cols.items()]))
+            .select([F.expr(f"try_cast(trim(d.`{name}`) AS {sql_type})").alias(name)
+                     for name, sql_type in columns.items()]))
+
+def drop_invalid(df, topic):
+    valid = df.dropna(subset=KEYS[topic])
+    if topic == "ratings":
+        valid = valid.filter(F.col("rating").between(0.5, 5.0))
+    if topic == "tags":
+        valid = valid.filter(F.length(F.trim("tag")) > 0)
+    return valid
+
+def clean(raw, topic):
+    decoded = decode(raw, topic)
+    valid = drop_invalid(decoded, topic)
+    deduped = valid.dropDuplicates(KEYS[topic]).cache()
+    ...   # in so ban ghi sau tung buoc
+    return deduped
 \end{lstlisting}
 
 \begin{table}[H]
@@ -175,13 +310,17 @@ Tìm 5 phim (theo \texttt{movieId}) có điểm trung bình cao nhất trong s�
 không tạo ra trường hợp bằng điểm giả.
 
 \begin{lstlisting}[language=Python, caption={Top 5 phim.}]
-movie_stats = (ratings.groupBy("movieId")
-               .agg(F.avg("rating").alias("avg_rating"), F.count("*").alias("n_ratings")))
+def movie_statistics(ratings):
+    return (ratings.groupBy("movieId")
+            .agg(F.avg("rating").alias("avg_rating"), F.count("*").alias("n_ratings")))
 
-top5 = (movie_stats.filter("n_ratings > 30")
-        .orderBy(F.desc("avg_rating"), F.desc("n_ratings"), "movieId")
-        .limit(5)
-        .join(movies.select("movieId", "title"), "movieId", "left"))
+def top_movies(movie_stats, movies):
+    ranking = [F.desc("avg_rating"), F.desc("n_ratings"), "movieId"]
+    return (movie_stats.filter(F.col("n_ratings") > MIN_RATINGS_TOP_MOVIES)   # 30
+            .orderBy(*ranking)
+            .limit(TOP_N)                                                     # 5
+            .join(movies.select("movieId", "title"), "movieId", "left")
+            .orderBy(*ranking))
 \end{lstlisting}
 
 \begin{table}[H]
@@ -198,6 +337,23 @@ top5 = (movie_stats.filter("n_ratings > 30")
 \caption{Top 5 phim có điểm trung bình cao nhất (hơn 30 lượt đánh giá).}
 \end{table}
 
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[hbar, width=0.78\textwidth, height=5.2cm, xmin=0, xmax=5,
+             xlabel={Điểm trung bình}, bar width=11pt, ytick={0,...,4}, clip=false,
+             yticklabels={Shawshank Redemption (317),Lawrence of Arabia (45),
+                          Godfather (192),Fight Club (218),Cool Hand Luke (57)},
+             nodes near coords={\pgfmathprintnumber[fixed,fixed zerofill,precision=3]{\pgfplotspointmeta}}]
+    \addplot[fill=cData!70, draw=cData!80!black] coordinates {
+        (4.429,0) (4.300,1) (4.289,2) (4.273,3) (4.272,4)};
+    \draw[cKafka, thick, dashed] (axis cs:3.502,-0.6) -- (axis cs:3.502,4.6)
+        node[pos=0, above, font=\footnotesize, text=cKafka] {TB chung 3.502};
+\end{axis}
+\end{tikzpicture}
+\caption{Top 5 phim so với điểm trung bình toàn bộ dữ liệu (số trong ngoặc là số lượt đánh giá).}
+\end{figure}
+
 \subsection{5 tag gắn với điểm trung bình thấp nhất}
 Bảng \texttt{tags} không có cột điểm, nên điểm của một tag được định nghĩa là
 \emph{trung bình mọi lượt đánh giá của các phim mang tag đó}: join \texttt{tags} với
@@ -210,16 +366,46 @@ Bảng \texttt{tags} không có cột điểm, nên điểm của một tag đư
           nhiều lần và làm lệch điểm trung bình.
 \end{itemize}
 
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=3mm and 8mm, every node/.style={font=\footnotesize}]
+    \node[blk=cGray, align=left] (raw) {
+        \texttt{(u1, m7, "Boring")}\\
+        \texttt{(u2, m7, "boring ")}\\
+        \texttt{(u3, m7, "boring")}};
+    \node[lbl, above=1mm of raw] {\texttt{tags} gốc: 3 dòng};
+    \node[blk=cSpark, right=of raw] (norm) {\texttt{(m7, "boring")}};
+    \node[lbl, above=1mm of norm] {chuẩn hoá + \texttt{distinct}};
+    \node[blk=cData, right=of norm, align=left] (rt) {
+        \texttt{m7}: 4.0, 2.5, 3.0, 1.5};
+    \node[lbl, above=1mm of rt] {\texttt{ratings} của phim m7};
+    \node[blk=cOut, right=of rt] (avg) {\texttt{boring}: 2.75};
+    \node[lbl, above=1mm of avg] {điểm của tag};
+    \draw[arr] (raw) -- (norm);
+    \draw[arr] (norm) -- node[lbl, above=-1pt]{join} (rt);
+    \draw[arr] (rt) -- node[lbl, above=-1pt]{avg} (avg);
+    \node[lbl, text=cKafka, below=3mm of rt, align=center]
+        {Nếu không \texttt{distinct}, 4 lượt đánh giá của m7 bị đếm 3 lần (12 dòng).};
+\end{tikzpicture}
+\caption{Ví dụ cách tính điểm của một tag (dữ liệu minh hoạ). Bước chuẩn hoá gộp các cách viết
+khác nhau, bước \texttt{distinct} tránh nhân bản lượt đánh giá.}
+\end{figure}
+
 \begin{lstlisting}[language=Python, caption={5 tag có điểm trung bình thấp nhất.}]
-movie_tags = tags.select("movieId", F.lower(F.trim("tag")).alias("tag")).distinct()
+def normalized_movie_tags(tags):
+    return tags.select("movieId", F.lower(F.trim("tag")).alias("tag")).distinct()
 
-tag_stats = (movie_tags.join(ratings, "movieId")
-             .groupBy("tag")
-             .agg(F.avg("rating").alias("avg_rating"),
-                  F.countDistinct("movieId").alias("n_movies"),
-                  F.count("*").alias("n_ratings")))
+def tag_statistics(movie_tags, ratings):
+    return (movie_tags.join(ratings, "movieId")
+            .groupBy("tag")
+            .agg(F.avg("rating").alias("avg_rating"),
+                 F.countDistinct("movieId").alias("n_movies"),
+                 F.count("*").alias("n_ratings")))
 
-worst5 = tag_stats.orderBy("avg_rating", F.desc("n_ratings"), "tag").limit(5)
+def lowest_rated_tags(tag_stats, min_movies=1):
+    return (tag_stats.filter(F.col("n_movies") >= min_movies)
+            .orderBy("avg_rating", F.desc("n_ratings"), "tag")
+            .limit(TOP_N))
 \end{lstlisting}
 
 \begin{table}[H]
@@ -241,17 +427,17 @@ jungle   & 2.136 & 1 & 11 \\ \hline
 của từng phim, số phim của mỗi tag, rồi so với điểm trung bình của toàn bộ dữ liệu.
 
 \begin{lstlisting}[language=Python, caption={Phân tích chi tiết các tag thấp điểm nhất.}]
-worst_tags = [r["tag"] for r in worst5.collect()]
+tag_names = [row["tag"] for row in worst_tags.collect()]
 
-detail = (movie_tags.filter(F.col("tag").isin(worst_tags))
+detail = (movie_tags.filter(F.col("tag").isin(tag_names))
           .join(movie_stats, "movieId")
           .join(movies.select("movieId", "title"), "movieId", "left"))
 
 detail.groupBy("tag").agg(F.count("*").alias("n_movies"),
                           F.sum("n_ratings").alias("total_ratings"))
 ratings.agg(F.avg("rating").alias("global_avg"))
-tag_stats.groupBy("n_movies").count()
-tag_stats.filter("n_movies >= 5").orderBy("avg_rating")
+tag_stats.groupBy("n_movies").count()                # phan bo so phim cua moi tag
+lowest_rated_tags(tag_stats, MIN_MOVIES_PER_TAG)     # kiem chung voi nguong 5 phim
 \end{lstlisting}
 
 \begin{table}[H]
@@ -277,6 +463,20 @@ tokyo    & 6407  & Walk, Don't Run (1966)          & 2.000 & 1 \\ \hline
           thấp điểm nhất gần như chắc chắn rơi vào nhóm này.
 \end{itemize}
 
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[ybar, width=0.8\textwidth, height=5.2cm, bar width=14pt, ymin=0, ymax=1050,
+             xtick=data, xlabel={Số phim mà tag được gắn vào}, ylabel={Số tag},
+             axis x line*=bottom, axis y line*=left, enlarge x limits=0.07,
+             nodes near coords, every node near coord/.append style={font=\footnotesize}]
+    \addplot[fill=cSpark!70, draw=cSpark!80!black] coordinates {
+        (1,931) (2,218) (3,93) (4,53) (5,52) (6,22) (7,18) (8,14) (9,13) (10,11)};
+\end{axis}
+\end{tikzpicture}
+\caption{Phân bố số phim của mỗi tag (từ 1 đến 10 phim): đa số tag chỉ gắn với đúng một phim.}
+\end{figure}
+
 Để kiểm chứng, nhóm tính lại 5 tag thấp điểm nhất nhưng chỉ xét các tag gắn với
 \textbf{ít nhất 5 phim}:
 
@@ -294,6 +494,28 @@ family        & 3.168 & 8 & 191 \\ \hline
 \caption{Kiểm chứng: 5 tag thấp điểm nhất khi tag phải gắn với ít nhất 5 phim.}
 \end{table}
 
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[hbar, width=0.62\textwidth, height=7cm, xmin=0, xmax=4.3, clip=false,
+             xlabel={Điểm trung bình của tag}, bar width=8pt, ytick={0,...,9},
+             yticklabels={symbolic (1),stage (2),tokyo (1),snl (10),jungle (11),
+                          jason (26),twins (88),bad (196),ryan reynolds (64),family (191)},
+             nodes near coords={\pgfmathprintnumber[fixed,fixed zerofill,precision=2]{\pgfplotspointmeta}},
+             bar shift=0pt,
+             legend style={at={(1.03,0.5)}, anchor=west, font=\footnotesize}]
+    \addplot[fill=cKafka!65, draw=cKafka!80!black] coordinates {
+        (0.500,0) (1.750,1) (2.000,2) (2.100,3) (2.136,4)};
+    \addplot[fill=cData!65, draw=cData!80!black] coordinates {
+        (2.558,5) (3.034,6) (3.074,7) (3.094,8) (3.168,9)};
+    \draw[cOut!80!black, thick, dashed] (axis cs:3.502,-0.7) -- (axis cs:3.502,9.7)
+        node[pos=0, above, font=\footnotesize] {TB chung 3.502};
+    \legend{Không ngưỡng, $\geq 5$ phim}
+\end{axis}
+\end{tikzpicture}
+\caption{Điểm trung bình của tag trước và sau khi đặt ngưỡng (số trong ngoặc là số lượt đánh giá).}
+\end{figure}
+
 \textbf{Nhận xét:}
 \begin{itemize}
     \item Không tag nào trong 5 tag ban đầu còn xuất hiện sau khi đặt ngưỡng.
@@ -310,5 +532,94 @@ gắn với một phim và dựa trên 1--11 lượt đánh giá, nên ``điểm
 của một bộ phim cụ thể. Kết quả chỉ cho biết vài bộ phim bị chấm thấp tình cờ mang tag
 hiếm. Muốn rút ra kết luận về tag, cần đặt ngưỡng tối thiểu cho số phim và số lượt đánh
 giá của mỗi tag, rồi so sánh với điểm trung bình chung.
+
+\section{Tổng kết}
+
+\subsection{Tóm tắt kết quả}
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{|>{\raggedright\arraybackslash}p{4.2cm}|>{\raggedright\arraybackslash}p{9.6cm}|}
+\hline
+\textbf{Yêu cầu} & \textbf{Kết quả} \\ \hline
+Kết nối cụm 3 broker & Cả 3 broker hoạt động; mỗi topic có 3 partition. \\ \hline
+Lỗi định dạng dữ liệu & Cột \texttt{value} là mảng byte; giải mã qua chuỗi JSON,
+\texttt{from\_json} và \texttt{try\_cast}. Không có bản ghi hỏng hay trùng. \\ \hline
+Top 5 phim (hơn 30 lượt) & Dẫn đầu là \emph{Shawshank Redemption} (4.429 điểm, 317 lượt). \\ \hline
+5 tag điểm thấp nhất & \texttt{symbolic}, \texttt{stage}, \texttt{tokyo}, \texttt{snl},
+\texttt{jungle}, đều chỉ gắn với 1 phim. \\ \hline
+Tag có làm phim bị đánh giá thấp? & Không đủ cơ sở: điểm của tag thực chất là điểm của một
+phim; khi đòi hỏi tag gắn với ít nhất 5 phim, cả 5 tag trên đều biến mất. \\ \hline
+\end{tabular}
+\caption{Tóm tắt kết quả Lab 1.}
+\end{table}
+
+\subsection{Khó khăn và cách xử lý}
+\begin{itemize}
+    \item \textbf{Dữ liệu từ Kafka không có cột như mong đợi:} Kafka chỉ chuyển mảng byte.
+          Nhóm giải mã theo nhiều bước và dùng \texttt{try\_cast} để một bản ghi hỏng không
+          làm hỏng cả job.
+    \item \textbf{Phụ thuộc vào cụm của lớp:} để không phụ thuộc vào việc cụm của lớp có truy cập
+          được hay không, nhóm tự dựng cụm
+          dự phòng 3 broker bằng Docker Compose và đọc địa chỉ broker từ biến môi trường
+          \texttt{BOOTSTRAP}, nên cùng một mã nguồn chạy được trên cả hai cụm.
+    \item \textbf{Kết quả không ổn định khi bằng điểm:} thêm tiêu chí phụ khi sắp xếp
+          (số lượt đánh giá, rồi \texttt{movieId} hoặc tên tag) để mọi lần chạy cho cùng một
+          thứ tự.
+\end{itemize}
+
+\subsection{Bài học rút ra}
+\begin{itemize}
+    \item Kafka không kiểm tra nội dung bản ghi: producer và consumer phải thống nhất định
+          dạng, và consumer phải tự kiểm tra dữ liệu.
+    \item Một thống kê chỉ đáng tin khi có đủ dữ liệu phía sau: trước khi kết luận về một
+          nhóm (tag, phim), cần xem nhóm đó có bao nhiêu phần tử và bao nhiêu lượt đánh giá.
+\end{itemize}
+
+\appendix
+\section{Mã nguồn và cách chạy}
+
+\subsection{Cấu trúc mã nguồn}
+Mỗi câu hỏi được viết thành các hàm nhỏ có tên mô tả đúng việc chúng làm. Hàm
+\texttt{main()} gọi lần lượt các hàm theo thứ tự của đề. Các hằng số như ngưỡng 30 lượt
+đánh giá được đặt tên và khai báo ở đầu file.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{|l|p{4.6cm}|p{6.0cm}|}
+\hline
+\textbf{File} & \textbf{Hàm} & \textbf{Nhiệm vụ} \\ \hline
+\texttt{push\_to\_kafka.py} & \texttt{load\_csv\_frames} & Tải MovieLens, đọc 3 file CSV. \\ \cline{2-3}
+ & \texttt{recreate\_topics} & Xoá topic cũ, chờ xoá xong rồi tạo lại (3 partition, nhân bản 3). \\ \cline{2-3}
+ & \texttt{write\_topic} & Ghi mỗi dòng thành một chuỗi JSON vào Kafka. \\ \cline{2-3}
+ & \texttt{verify\_counts} & Đọc lại topic, đối chiếu số bản ghi với CSV. \\ \hline
+\texttt{lab01.py} & \texttt{check\_cluster} & Liệt kê broker và số partition (câu 1). \\ \cline{2-3}
+ & \texttt{read\_topic}, \texttt{show\_raw\_format} & Đọc topic thô và minh hoạ lỗi định dạng (câu 2). \\ \cline{2-3}
+ & \texttt{decode}, \texttt{drop\_invalid}, \texttt{clean} & Giải mã JSON, loại bản ghi lỗi và trùng (câu 2). \\ \cline{2-3}
+ & \texttt{movie\_statistics}, \texttt{top\_movies} & Top 5 phim (câu 3). \\ \cline{2-3}
+ & \texttt{tag\_statistics}, \texttt{lowest\_rated\_tags} & 5 tag thấp điểm nhất (câu 4). \\ \cline{2-3}
+ & \texttt{analyse\_worst\_tags} & Phân tích và kiểm chứng kết quả câu 4. \\ \hline
+\end{tabular}
+\caption{Các hàm chính trong mã nguồn Lab 1.}
+\end{table}
+
+\subsection{Cách chạy}
+Kafka và Spark đều chạy bằng Docker Compose (file \texttt{compose.yml} trong thư mục
+\texttt{lab1}). Lệnh chạy trên server:
+
+\begin{lstlisting}[language=bash]
+# 1. Bat cum Kafka 3 broker
+docker compose --profile kafka up -d
+# 2. Nap MovieLens vao 3 topic ratings, movies, tags (chi can lam mot lan)
+docker compose run --rm spark python3 push_to_kafka.py
+# 3. Chay bai lab, luu ket qua ra file
+docker compose run --rm spark python3 -u lab01.py > lab01_output.txt
+\end{lstlisting}
+
+Để chạy trên cụm của lớp, chỉ cần đổi biến môi trường \texttt{BOOTSTRAP}:
+\begin{lstlisting}[language=bash]
+BOOTSTRAP=10.1.1.10:30090,10.1.1.27:30091,10.1.1.203:30092 python3 lab01.py
+\end{lstlisting}
 
 \end{document}
