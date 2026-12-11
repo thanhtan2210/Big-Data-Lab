@@ -1,0 +1,27 @@
+# LaTeX build artifacts
+*.aux
+*.log
+*.fls
+*.fdb_latexmk
+*.out
+*.toc
+*.synctex.gz
+*.xdv
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.ipynb_checkpoints/
+
+# Spark / local data
+spark-warehouse/
+metastore_db/
+derby.log
+checkpoint*/
+
+# Secrets & OS/editor files
+.env
+.DS_Store
+Thumbs.db
+.vscode/

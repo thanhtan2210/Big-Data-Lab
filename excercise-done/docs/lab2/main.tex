@@ -1,0 +1,292 @@
+% Báo cáo Lab 2. Biên dịch trong thư mục docs/lab2: latexmk -pdf main.tex
+% Số liệu lấy từ excercise-done/lab2/lab02_output.txt.
+\documentclass[a4paper]{article}
+\input{../preamble}
+
+\begin{document}
+
+\makecover{Lab 2 Assignment}{Spark Structured Streaming}
+\newpage
+
+\section{Môi trường và dữ liệu}
+
+\begin{itemize}
+    \item Spark 4.1.0 (PySpark) chạy trong container, kết nối cụm Kafka 3 broker (KRaft) của
+          nhóm trên server Linux, giống Lab 1. Địa chỉ broker đọc từ biến môi trường
+          \texttt{BOOTSTRAP}, nên đổi sang cụm của lớp không cần sửa mã nguồn.
+    \item Ba topic theo đề: \texttt{Lab1\_movies} (9\,742 bản ghi), \texttt{Lab1\_ratings}
+          (100\,836) và \texttt{Lab1\_tags} (3\,683), dữ liệu MovieLens small.
+    \item Mã nguồn: \texttt{lab02.py}. Mỗi bài là một streaming query chạy 30 giây
+          (khoảng 6 trigger, mỗi trigger 5 giây) rồi dừng; lệnh chạy
+          \texttt{python lab02.py ex1|ex2|ex3|ex4|all}.
+\end{itemize}
+
+\textbf{Thứ tự dữ liệu trong topic.} File \texttt{ratings.csv} được sắp theo
+\texttt{userId}, nên \texttt{timestamp} nhảy liên tục trong khoảng 1996--2018. Nếu đẩy
+nguyên thứ tự đó vào Kafka, mỗi micro-batch sẽ chứa sự kiện của nhiều năm khác nhau và
+watermark sẽ coi phần lớn dữ liệu là trễ. Để mô phỏng một luồng sự kiện thật (sự kiện xảy
+ra trước được gửi trước), nhóm ghi \texttt{ratings} và \texttt{tags} vào Kafka theo thứ tự
+\texttt{timestamp}, mỗi topic \textbf{1 partition} (Kafka chỉ đảm bảo thứ tự trong từng
+partition; cách tạo topic trong phần phụ lục của Lab 1 cũng dùng 1 partition).
+
+\section{Exercise 1: Chuẩn bị dữ liệu}
+
+\begin{itemize}
+    \item \texttt{Lab1\_movies} là bảng tĩnh, đọc một lần bằng \texttt{spark.read}.
+    \item \texttt{Lab1\_ratings} và \texttt{Lab1\_tags} đọc bằng \texttt{spark.readStream} với
+          \texttt{maxOffsetsPerTrigger = 100}: mỗi trigger lấy tối đa 100 bản ghi.
+    \item Cột \texttt{value} là JSON dạng byte. Giống Lab 1, nhóm ép sang chuỗi, đọc JSON với
+          mọi trường kiểu chuỗi, rồi \texttt{try\_cast} về kiểu đúng theo schema. Bản ghi thiếu
+          khoá hoặc sai kiểu bị loại thay vì làm dừng query.
+    \item Cột \texttt{timestamp} (giây kể từ 1970) được đổi thành cột thời gian sự kiện
+          \texttt{eventTime} (ratings) và \texttt{tagTime} (tags) bằng
+          \texttt{timestamp\_seconds}.
+\end{itemize}
+
+\begin{lstlisting}[language=Python, caption={Đọc stream và ép kiểu theo schema.}]
+SCHEMAS = {
+    "ratings": {"userId": "INT", "movieId": "INT", "rating": "DOUBLE", "timestamp": "BIGINT"},
+    "movies":  {"movieId": "INT", "title": "STRING", "genres": "STRING"},
+    "tags":    {"userId": "INT", "movieId": "INT", "tag": "STRING", "timestamp": "BIGINT"},
+}
+
+def decode(raw, name):
+    cols = SCHEMAS[name]
+    json_schema = ", ".join(f"`{c}` STRING" for c in cols)
+    return (raw.select(F.from_json(F.col("value").cast("string"), json_schema).alias("d"))
+               .select([F.expr(f"try_cast(trim(d.`{c}`) AS {t})").alias(c)
+                        for c, t in cols.items()])
+               .dropna(subset=[c for c in cols if c not in ("title", "genres", "tag")]))
+
+def read_stream(name):
+    raw = (spark.readStream.format("kafka")
+           .option("kafka.bootstrap.servers", BOOTSTRAP)
+           .option("subscribe", f"Lab1_{name}")
+           .option("startingOffsets", "earliest")
+           .option("maxOffsetsPerTrigger", 100)
+           .load())
+    return decode(raw, name)
+
+movies  = decode(spark.read.format("kafka")...load(), "movies")
+ratings = read_stream("ratings").withColumn("eventTime", F.timestamp_seconds("timestamp"))
+tags    = read_stream("tags").withColumn("tagTime", F.timestamp_seconds("timestamp"))
+\end{lstlisting}
+
+Để kiểm chứng, nhóm dùng \texttt{foreachBatch} in số dòng và khoảng thời gian của từng
+micro-batch. Mỗi batch có đúng 100 dòng và các batch nối tiếp nhau theo thời gian:
+
+\begin{table}[H]
+\centering
+\begin{tabular}{|l|r|r|l|l|}
+\hline
+\textbf{Stream} & \textbf{Batch} & \textbf{Số dòng} & \textbf{Thời gian nhỏ nhất} & \textbf{Thời gian lớn nhất} \\ \hline
+ratings & 0 & 100 & 1996-03-29 18:36:55 & 1996-04-17 17:08:17 \\ \hline
+ratings & 1 & 100 & 1996-04-17 17:08:17 & 1996-04-18 11:46:47 \\ \hline
+ratings & 2 & 100 & 1996-04-18 11:46:47 & 1996-05-12 22:21:53 \\ \hline
+tags    & 0 & 100 & 2006-01-13 19:09:12 & 2006-01-13 19:47:24 \\ \hline
+tags    & 1 & 100 & 2006-01-13 19:47:31 & 2006-01-14 01:01:26 \\ \hline
+tags    & 2 & 100 & 2006-01-14 01:01:26 & 2006-01-14 01:26:07 \\ \hline
+\end{tabular}
+\caption{Ba micro-batch đầu tiên của mỗi stream.}
+\end{table}
+
+\section{Exercise 2: Thể loại nào đang hot?}
+
+Join stream \texttt{ratings} với bảng tĩnh \texttt{movies} theo \texttt{movieId} để lấy
+\texttt{genres}, tách \texttt{genres} theo ký tự ``\texttt{|}'' thành từng thể loại, rồi
+đếm số lượt đánh giá và điểm trung bình theo thể loại. Kết quả ghi ra console ở chế độ
+\texttt{complete} mỗi 5 giây.
+
+\begin{lstlisting}[language=Python, caption={Static-stream join và gom theo thể loại.}]
+hot_genres = (ratings.join(movies, "movieId")
+              .withColumn("genre", F.explode(F.split("genres", r"\|")))
+              .groupBy("genre")
+              .agg(F.count("*").alias("n_ratings"),
+                   F.round(F.avg("rating"), 3).alias("avg_rating"))
+              .orderBy(F.desc("n_ratings"), "genre"))
+
+query = (hot_genres.writeStream.outputMode("complete")
+         .trigger(processingTime="5 seconds")
+         .format("console").option("truncate", "false").start())
+\end{lstlisting}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{|l|r|r||l|r|r|}
+\hline
+\multicolumn{3}{|c||}{\textbf{Batch 0 (100 lượt)}} & \multicolumn{3}{c|}{\textbf{Batch 5 (600 lượt)}} \\ \hline
+\textbf{Thể loại} & \textbf{n\_ratings} & \textbf{avg} & \textbf{Thể loại} & \textbf{n\_ratings} & \textbf{avg} \\ \hline
+Drama     & 52 & 4.154 & Drama     & 270 & 3.956 \\ \hline
+Comedy    & 37 & 3.892 & Comedy    & 224 & 3.567 \\ \hline
+Romance   & 33 & 4.182 & Action    & 173 & 3.416 \\ \hline
+Action    & 23 & 3.522 & Thriller  & 169 & 3.757 \\ \hline
+Adventure & 23 & 3.522 & Adventure & 130 & 3.485 \\ \hline
+Thriller  & 22 & 4.045 & Romance   & 128 & 3.719 \\ \hline
+Crime     & 15 & 3.667 & Crime     & 115 & 3.765 \\ \hline
+Children  & 12 & 3.917 & Sci-Fi    & 68  & 3.147 \\ \hline
+Sci-Fi    & 7  & 3.429 & Children  & 64  & 3.750 \\ \hline
+Animation & 6  & 4.500 & Fantasy   & 49  & 3.755 \\ \hline
+\end{tabular}
+\caption{10 thể loại có nhiều lượt đánh giá nhất sau batch đầu và batch cuối.}
+\end{table}
+
+\textbf{Nhận xét:}
+\begin{itemize}
+    \item Drama và Comedy dẫn đầu suốt các batch. Một phim thường mang nhiều thể loại, nên
+          tổng \texttt{n\_ratings} của các thể loại lớn hơn số lượt đánh giá đã nhận.
+    \item Thứ hạng thay đổi khi dữ liệu đến thêm: Romance từ vị trí 3 xuống 6, Action và
+          Thriller vượt lên. Đây là điều bảng tĩnh không cho thấy được.
+    \item Ở chế độ \texttt{complete}, kết quả là \emph{luỹ kế từ đầu stream}. Muốn trả lời
+          đúng nghĩa ``đang hot'' trong một khoảng gần đây, cần thêm cửa sổ thời gian như
+          Exercise 3.
+\end{itemize}
+
+\section{Exercise 3: Trending Now}
+
+\begin{itemize}
+    \item Đặt watermark 10 phút trên \texttt{eventTime} \textbf{trước} khi gom nhóm, sau đó
+          đếm theo cửa sổ tumbling 5 phút và \texttt{movieId}.
+    \item Spark không hỗ trợ hàm cửa sổ không dựa trên thời gian (như \texttt{dense\_rank})
+          trực tiếp trên streaming DataFrame. Vì vậy nhóm xếp hạng trong
+          \texttt{foreachBatch}: ở chế độ \texttt{complete}, mỗi lần gọi nhận \emph{toàn bộ}
+          bảng kết quả dưới dạng DataFrame tĩnh, nên dùng được \texttt{Window} và
+          \texttt{dense\_rank}.
+    \item Xếp hạng trong từng cửa sổ theo \texttt{cnt} giảm dần, hoà thì theo
+          \texttt{movieId} tăng dần. Vì \texttt{movieId} không trùng trong một cửa sổ,
+          \texttt{dense\_rank} không bao giờ hoà, nên lọc \texttt{rank <= 3} cho tối đa 3 dòng
+          mỗi cửa sổ.
+\end{itemize}
+
+\begin{lstlisting}[language=Python, caption={Đếm theo cửa sổ và xếp hạng top 3.}]
+counts = (ratings.withWatermark("eventTime", "10 minutes")
+          .groupBy(F.window("eventTime", "5 minutes"), "movieId")
+          .agg(F.count("*").alias("cnt")))
+
+rank_window = Window.partitionBy("window").orderBy(F.desc("cnt"), F.asc("movieId"))
+
+def top3(df, batch_id):
+    (df.withColumn("rank", F.dense_rank().over(rank_window))
+       .filter("rank <= 3")
+       .join(movies.select("movieId", "title"), "movieId", "left")
+       .select("window", "movieId", "title", "cnt", "rank")
+       .orderBy(F.desc("window.start"), "rank")
+       .show(12, truncate=False))
+
+query = (counts.writeStream.outputMode("complete")
+         .trigger(processingTime="5 seconds")
+         .foreachBatch(top3).start())
+\end{lstlisting}
+
+Kế hoạch thực thi xác nhận watermark nằm trước bước gom cửa sổ (trích):
+\begin{lstlisting}
+HashAggregate(keys=[window-T600000ms, movieId], functions=[count(1)])
++- StateStoreSave ...
+   +- ...
+      +- Project [named_struct(start, ..., end, ...) AS window-T600000ms, movieId]
+         +- EventTimeWatermark eventTime: timestamp, 10 minutes
+            +- StreamingRelation kafka
+\end{lstlisting}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{|l|r|l|r|r|}
+\hline
+\textbf{Cửa sổ (1996-05-14)} & \textbf{movieId} & \textbf{Tên phim} & \textbf{cnt} & \textbf{rank} \\ \hline
+13:15--13:20 & 153 & Batman Forever (1995)             & 1 & 1 \\ \hline
+13:15--13:20 & 165 & Die Hard: With a Vengeance (1995) & 1 & 2 \\ \hline
+13:15--13:20 & 296 & Pulp Fiction (1994)               & 1 & 3 \\ \hline
+07:50--07:55 & 121 & Boys of St. Vincent, The (1992)   & 1 & 1 \\ \hline
+07:50--07:55 & 126 & NeverEnding Story III, The (1994) & 1 & 2 \\ \hline
+07:50--07:55 & 199 & Umbrellas of Cherbourg, The (1964)& 1 & 3 \\ \hline
+07:45--07:50 & 26  & Othello (1995)                    & 1 & 1 \\ \hline
+07:45--07:50 & 82  & Antonia's Line (1995)             & 1 & 2 \\ \hline
+07:45--07:50 & 146 & Amazing Panda Adventure, The (1995) & 1 & 3 \\ \hline
+\end{tabular}
+\caption{Batch 4: ba cửa sổ mới nhất trong 30 cửa sổ đã có, mỗi cửa sổ tối đa 3 phim.}
+\end{table}
+
+\textbf{Nhận xét:}
+\begin{itemize}
+    \item Số cửa sổ tăng dần qua các batch (4, 6, 18, 24, 30) và mỗi cửa sổ có tối đa 3 dòng,
+          đúng yêu cầu của đề.
+    \item Trên dữ liệu năm 1996, các lượt đánh giá rất thưa: 100 bản ghi của một trigger trải
+          dài nhiều giờ đến nhiều ngày, nên mỗi phim chỉ xuất hiện một lần trong mỗi cửa sổ
+          5 phút (\texttt{cnt = 1}). Khi đó thứ hạng do tiêu chí phụ \texttt{movieId} quyết
+          định. Đây là lý do đề yêu cầu tiêu chí phụ: kết quả luôn xác định và lặp lại được.
+          Với một luồng thật có nhiều người xem cùng lúc, \texttt{cnt} mới phân biệt được phim.
+    \item Ở chế độ \texttt{complete}, Spark phải giữ mọi cửa sổ trong state để xuất lại toàn
+          bộ bảng, nên watermark không dùng để xoá state cũ. Nó vẫn được đặt trước bước gom
+          cửa sổ theo yêu cầu, và sẽ có tác dụng dọn state nếu chuyển sang chế độ
+          \texttt{update} hoặc \texttt{append}.
+\end{itemize}
+
+\section{Exercise 4: Stream-stream join giữa tags và ratings}
+
+\begin{itemize}
+    \item Đặt watermark 10 phút trên cả hai stream: \texttt{eventTime} của ratings và
+          \texttt{tagTime} của tags.
+    \item Join hai stream theo \texttt{movieId} (inner join), chế độ \texttt{append}, không gom
+          nhóm. Mỗi dòng kết quả là một cặp (lượt đánh giá, tag) của cùng một phim.
+\end{itemize}
+
+\begin{lstlisting}[language=Python, caption={Stream-stream join.}]
+r = (ratings.withWatermark("eventTime", "10 minutes")
+     .select("movieId", "userId", "rating", F.col("eventTime").alias("ratingTime")))
+t = (tags.withWatermark("tagTime", "10 minutes")
+     .select(F.col("movieId").alias("tagMovieId"), "tag", "tagTime"))
+
+pairs = (r.join(t, r.movieId == t.tagMovieId, "inner")
+          .select("movieId", "tag", "rating", "ratingTime", "tagTime"))
+
+query = (pairs.writeStream.outputMode("append")
+         .trigger(processingTime="5 seconds")
+         .format("console").option("truncate", "false").start())
+\end{lstlisting}
+
+Kế hoạch thực thi có \texttt{EventTimeWatermark} trên cả hai nhánh, và phép join
+theo \texttt{movieId} được thực hiện bằng toán tử
+\texttt{StreamingSymmetricHashJoin} (trích):
+\begin{lstlisting}
+StreamingSymmetricHashJoin [movieId], [tagMovieId], Inner, ...
+    state cleanup [ left = null, right = null ]
+:- Exchange hashpartitioning(movieId, 4)
+:  +- Project [movieId, rating, eventTime-T600000ms AS ratingTime-T600000ms]
+:     +- EventTimeWatermark eventTime: timestamp, 10 minutes
++- Exchange hashpartitioning(tagMovieId, 4)
+   +- Project [movieId AS tagMovieId, tag, tagTime-T600000ms]
+      +- EventTimeWatermark tagTime: timestamp, 10 minutes
+\end{lstlisting}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{|r|l|r|l|l|}
+\hline
+\textbf{movieId} & \textbf{tag} & \textbf{rating} & \textbf{ratingTime} & \textbf{tagTime} \\ \hline
+110 & scotland      & 3.0 & 1996-04-17 17:08:17 & 2006-01-13 19:36:14 \\ \hline
+150 & nasa          & 5.0 & 1996-03-29 18:36:55 & 2006-01-13 19:36:17 \\ \hline
+150 & nasa          & 2.0 & 1996-04-17 17:08:17 & 2006-01-13 19:36:17 \\ \hline
+349 & tom clancy    & 3.0 & 1996-03-29 18:36:55 & 2006-01-13 19:36:01 \\ \hline
+608 & coen brothers & 5.0 & 1996-04-17 16:50:09 & 2006-01-13 19:36:08 \\ \hline
+588 & disney        & 5.0 & 1996-03-29 18:36:55 & 2006-01-13 19:36:11 \\ \hline
+17  & jane austen   & 5.0 & 1996-04-17 16:50:09 & 2006-01-13 19:39:13 \\ \hline
+16  & mafia         & 4.0 & 1996-04-17 16:50:09 & 2006-01-13 19:47:20 \\ \hline
+\end{tabular}
+\caption{Batch 0: các cặp rating--tag khớp theo movieId.}
+\end{table}
+
+\textbf{Nhận xét:}
+\begin{itemize}
+    \item Ngay batch đầu đã có cặp khớp, ví dụ phim \emph{Apollo 13} (150) có tag
+          \texttt{nasa}. Ở các batch sau, khi thêm tag mới cho cùng phim (\texttt{space},
+          \texttt{moon}), Spark ghép tag đó với \emph{tất cả} lượt đánh giá đã lưu trong
+          state, kể cả lượt đánh giá đến từ các batch trước.
+    \item Không có dòng nào bị watermark loại, vì dữ liệu mỗi stream đến đúng thứ tự thời gian.
+    \item Phép join chỉ có điều kiện \texttt{movieId}, không có ràng buộc thời gian giữa hai
+          stream, nên kế hoạch ghi \texttt{state cleanup [left = null, right = null]}: Spark
+          không thể xoá state và state sẽ tăng mãi. Một hệ thống giám sát thật nên thêm điều
+          kiện như \texttt{tagTime BETWEEN ratingTime AND ratingTime + INTERVAL 1 HOUR}. Tuy
+          nhiên trên bộ dữ liệu này, tags bắt đầu từ 2006 còn ratings đầu stream ở 1996,
+          nên điều kiện đó sẽ gần như không cho cặp nào trong thời gian chạy demo.
+\end{itemize}
+
+\end{document}

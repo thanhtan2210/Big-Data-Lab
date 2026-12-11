@@ -1,0 +1,279 @@
+% Báo cáo Lab 3. Biên dịch trong thư mục docs/lab3: latexmk -pdf main.tex
+% Số liệu lấy từ excercise-done/lab3/lab03_output.txt.
+\documentclass[a4paper]{article}
+\input{../preamble}
+
+\begin{document}
+
+\makecover{Lab 3 Assignment}{Spark GraphX \& GraphFrames}
+\newpage
+
+\section{Môi trường và dữ liệu}
+
+\begin{itemize}
+    \item Spark 4.1.0 (PySpark) chạy trong container trên server Linux của nhóm.
+    \item GraphFrames: gói Python \texttt{graphframes-py} và thư viện JVM\\
+          \texttt{io.graphframes:graphframes-spark4\_2.13:0.9.3}.
+    \item Dữ liệu đọc từ cụm Kafka 3 broker của nhóm, các topic \texttt{Lab1\_movies},
+          \texttt{Lab1\_ratings}, \texttt{Lab1\_tags}. Địa chỉ broker đọc từ biến môi trường
+          \texttt{BOOTSTRAP}, nên chạy được trên cụm của lớp
+          (\texttt{10.1.1.10:30090}, \texttt{10.1.1.27:30091}, \texttt{10.1.1.203:30092}).
+    \item Mã nguồn: \texttt{lab03.py}.
+\end{itemize}
+
+\section{Exercise 0: Chuẩn bị dữ liệu và xây đồ thị}
+
+Mỗi topic được đọc bằng \texttt{spark.read.format("kafka")}, giải mã cột \texttt{value}
+(JSON dạng byte) theo schema, ép kiểu bằng \texttt{try\_cast}, rồi loại bản ghi thiếu khoá
+và bản ghi trùng, giống Lab 1. Kết quả: 100\,836 ratings, 9\,742 movies, 3\,683 tags.
+
+Đồ thị là đồ thị \textbf{hai phía có hướng} user $\rightarrow$ movie:
+\begin{itemize}
+    \item Đỉnh user có id \texttt{u<userId>}, đỉnh movie có id \texttt{m<movieId>} kèm
+          \texttt{title} và \texttt{genres}. Tiền tố giúp id hai loại đỉnh không trùng nhau.
+    \item Mỗi lượt đánh giá là một cạnh từ user tới movie, thuộc tính \texttt{rating}.
+\end{itemize}
+
+\begin{lstlisting}[language=Python, caption={Xây GraphFrame user -> movie.}]
+user_vertices = (ratings.select("userId").distinct()
+                 .select(F.concat(F.lit("u"), "userId").alias("id"),
+                         F.lit("user").alias("type")))
+movie_vertices = movies.select(F.concat(F.lit("m"), "movieId").alias("id"),
+                               F.lit("movie").alias("type"), "movieId", "title", "genres")
+vertices = user_vertices.unionByName(movie_vertices, allowMissingColumns=True)
+
+edges = ratings.select(F.concat(F.lit("u"), "userId").alias("src"),
+                       F.concat(F.lit("m"), "movieId").alias("dst"), "rating")
+g = GraphFrame(vertices, edges)
+\end{lstlisting}
+
+Đồ thị có 10\,352 đỉnh (610 user và 9\,742 phim) và 100\,836 cạnh.
+
+\section{Exercise 1: Kiểm tra popularity bias}
+
+\begin{itemize}
+    \item \textbf{In-degree} của một phim là số cạnh trỏ vào phim đó. Mỗi user đánh giá một
+          phim tối đa một lần, nên in-degree bằng số người đánh giá khác nhau; mã nguồn kiểm
+          tra lại điều này bằng \texttt{countDistinct("src")}.
+    \item \textbf{Weighted in-degree} là tổng trọng số (\texttt{rating}) của các cạnh trỏ vào.
+\end{itemize}
+
+\begin{lstlisting}[language=Python, caption={In-degree và weighted in-degree.}]
+weighted = g.edges.groupBy("dst").agg(F.sum("rating").alias("weighted_in_degree"),
+                                      F.countDistinct("src").alias("distinct_raters"))
+movie_stats = (g.inDegrees.withColumnRenamed("id", "dst")
+               .join(weighted, "dst")
+               .join(movie_vertices.withColumnRenamed("id", "dst"), "dst")
+               .withColumn("avg_rating", F.col("weighted_in_degree") / F.col("inDegree")))
+
+top_in = movie_stats.orderBy(F.desc("inDegree"), F.desc("weighted_in_degree"), "movieId").limit(20)
+top_weighted = movie_stats.orderBy(F.desc("weighted_in_degree"), F.desc("inDegree"),
+                                   "movieId").limit(20)
+\end{lstlisting}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{|r|r|l|r|r|r|}
+\hline
+\textbf{\#} & \textbf{movieId} & \textbf{Tên phim} & \textbf{in-deg} & \textbf{weighted} & \textbf{avg} \\ \hline
+1  & 356  & Forrest Gump (1994)                & 329 & 1370.0 & 4.164 \\ \hline
+2  & 318  & Shawshank Redemption, The (1994)   & 317 & 1404.0 & 4.429 \\ \hline
+3  & 296  & Pulp Fiction (1994)                & 307 & 1288.5 & 4.197 \\ \hline
+4  & 593  & Silence of the Lambs, The (1991)   & 279 & 1161.0 & 4.161 \\ \hline
+5  & 2571 & Matrix, The (1999)                 & 278 & 1165.5 & 4.192 \\ \hline
+6  & 260  & Star Wars: Episode IV (1977)       & 251 & 1062.0 & 4.231 \\ \hline
+7  & 480  & Jurassic Park (1993)               & 238 & 892.5  & 3.750 \\ \hline
+8  & 110  & Braveheart (1995)                  & 237 & 955.5  & 4.032 \\ \hline
+9  & 589  & Terminator 2: Judgment Day (1991)  & 224 & 889.5  & 3.971 \\ \hline
+10 & 527  & Schindler's List (1993)            & 220 & 929.5  & 4.225 \\ \hline
+11 & 2959 & Fight Club (1999)                  & 218 & 931.5  & 4.273 \\ \hline
+12 & 1    & Toy Story (1995)                   & 215 & 843.0  & 3.921 \\ \hline
+13 & 1196 & Star Wars: Episode V (1980)        & 211 & 889.5  & 4.216 \\ \hline
+14 & 50   & Usual Suspects, The (1995)         & 204 & 864.5  & 4.238 \\ \hline
+15 & 2858 & American Beauty (1999)             & 204 & 827.5  & 4.056 \\ \hline
+16 & 47   & Seven (a.k.a. Se7en) (1995)        & 203 & 807.0  & 3.975 \\ \hline
+17 & 780  & Independence Day (1996)            & 202 & 696.0  & 3.446 \\ \hline
+18 & 150  & Apollo 13 (1995)                   & 201 & 773.0  & 3.846 \\ \hline
+19 & 1198 & Raiders of the Lost Ark (1981)     & 200 & 841.5  & 4.208 \\ \hline
+20 & 4993 & Lord of the Rings: Fellowship (2001) & 198 & 813.0 & 4.106 \\ \hline
+\end{tabular}
+\caption{Top-20 phim theo in-degree.}
+\end{table}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{|r|r|l|r|r|r|}
+\hline
+\textbf{\#} & \textbf{movieId} & \textbf{Tên phim} & \textbf{in-deg} & \textbf{weighted} & \textbf{avg} \\ \hline
+1  & 318  & Shawshank Redemption, The (1994)   & 317 & 1404.0 & 4.429 \\ \hline
+2  & 356  & Forrest Gump (1994)                & 329 & 1370.0 & 4.164 \\ \hline
+3  & 296  & Pulp Fiction (1994)                & 307 & 1288.5 & 4.197 \\ \hline
+4  & 2571 & Matrix, The (1999)                 & 278 & 1165.5 & 4.192 \\ \hline
+5  & 593  & Silence of the Lambs, The (1991)   & 279 & 1161.0 & 4.161 \\ \hline
+6  & 260  & Star Wars: Episode IV (1977)       & 251 & 1062.0 & 4.231 \\ \hline
+7  & 110  & Braveheart (1995)                  & 237 & 955.5  & 4.032 \\ \hline
+8  & 2959 & Fight Club (1999)                  & 218 & 931.5  & 4.273 \\ \hline
+9  & 527  & Schindler's List (1993)            & 220 & 929.5  & 4.225 \\ \hline
+10 & 480  & Jurassic Park (1993)               & 238 & 892.5  & 3.750 \\ \hline
+11 & 589  & Terminator 2: Judgment Day (1991)  & 224 & 889.5  & 3.971 \\ \hline
+12 & 1196 & Star Wars: Episode V (1980)        & 211 & 889.5  & 4.216 \\ \hline
+13 & 50   & Usual Suspects, The (1995)         & 204 & 864.5  & 4.238 \\ \hline
+14 & 1    & Toy Story (1995)                   & 215 & 843.0  & 3.921 \\ \hline
+15 & 1198 & Raiders of the Lost Ark (1981)     & 200 & 841.5  & 4.208 \\ \hline
+16 & 2858 & American Beauty (1999)             & 204 & 827.5  & 4.056 \\ \hline
+17 & 858  & Godfather, The (1972)              & 192 & 823.5  & 4.289 \\ \hline
+18 & 4993 & Lord of the Rings: Fellowship (2001) & 198 & 813.0 & 4.106 \\ \hline
+19 & 1210 & Star Wars: Episode VI (1983)       & 196 & 811.0  & 4.138 \\ \hline
+20 & 47   & Seven (a.k.a. Se7en) (1995)        & 203 & 807.0  & 3.975 \\ \hline
+\end{tabular}
+\caption{Top-20 phim theo weighted in-degree.}
+\end{table}
+
+\textbf{Số liệu bổ sung} (tính trong \texttt{lab03.py}):
+\begin{itemize}
+    \item Hai danh sách top-20 có 18/20 phim chung. Tương quan Pearson giữa in-degree và
+          weighted in-degree là 0.993.
+    \item Điểm trung bình của top-20 theo in-degree là 4.082, so với 3.502 của toàn bộ dữ liệu.
+          Tương quan giữa in-degree và điểm trung bình trên mọi phim chỉ là 0.127.
+    \item Chỉ 6/20 phim nhiều lượt đánh giá nhất nằm trong top-20 phim điểm cao nhất (trong
+          các phim có hơn 30 lượt).
+    \item 20 phim này (0.2\% trong 9\,724 phim có đánh giá) nhận 4.7\% tổng số lượt đánh giá.
+\end{itemize}
+
+\textbf{Ba nhận xét:}
+\begin{enumerate}
+    \item Weighted in-degree gần như chỉ là in-degree nhân với một hằng số (tương quan 0.993,
+          18/20 phim chung), nên cộng điểm theo rating không khử được popularity bias mà còn
+          thưởng thêm cho phim có nhiều lượt đánh giá.
+    \item Phim phổ biến thường được chấm cao hơn trung bình (4.082 so với 3.502), nhưng trên
+          toàn bộ phim, độ phổ biến hầu như không dự đoán được chất lượng (tương quan 0.127).
+    \item Bảng xếp hạng theo độ phổ biến có dấu hiệu popularity bias rõ ràng: chỉ 6/20 phim
+          trùng với danh sách điểm cao nhất, và \emph{Independence Day} (điểm 3.446, thấp hơn
+          trung bình chung) vẫn đứng thứ 17 chỉ nhờ nhiều người xem.
+\end{enumerate}
+
+\section{Exercise 2: Top-20 phim theo PageRank}
+
+\begin{lstlisting}[language=Python, caption={PageRank toàn cục trên đồ thị user -> movie.}]
+pr = g.pageRank(resetProbability=0.15, maxIter=10)
+top_pr = (pr.vertices.filter("type = 'movie'")
+          .orderBy(F.desc("pagerank"), "movieId")
+          .limit(20))
+\end{lstlisting}
+
+\begin{table}[H]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{|r|r|l|l|r|r|}
+\hline
+\textbf{\#} & \textbf{movieId} & \textbf{Tên phim} & \textbf{Thể loại} & \textbf{PageRank} & \textbf{in-deg} \\ \hline
+1  & 318  & Shawshank Redemption (1994) & Crime|Drama                     & 4.5441 & 317 \\ \hline
+2  & 356  & Forrest Gump (1994)        & Comedy|Drama|Romance|War         & 4.2275 & 329 \\ \hline
+3  & 296  & Pulp Fiction (1994)        & Comedy|Crime|Drama|Thriller      & 4.0222 & 307 \\ \hline
+4  & 593  & Silence of the Lambs (1991) & Crime|Horror|Thriller           & 3.7937 & 279 \\ \hline
+5  & 2571 & Matrix, The (1999)         & Action|Sci-Fi|Thriller           & 3.5485 & 278 \\ \hline
+6  & 110  & Braveheart (1995)          & Action|Drama|War                 & 3.4465 & 237 \\ \hline
+7  & 527  & Schindler's List (1993)    & Drama|War                        & 3.3200 & 220 \\ \hline
+8  & 260  & Star Wars: Episode IV (1977) & Action|Adventure|Sci-Fi        & 3.1460 & 251 \\ \hline
+9  & 480  & Jurassic Park (1993)       & Action|Adventure|Sci-Fi|Thriller & 3.0882 & 238 \\ \hline
+10 & 150  & Apollo 13 (1995)           & Adventure|Drama|IMAX             & 3.0589 & 201 \\ \hline
+11 & 589  & Terminator 2 (1991)        & Action|Sci-Fi                    & 2.9996 & 224 \\ \hline
+12 & 1    & Toy Story (1995)           & Adventure|Animation|Children|...  & 2.8365 & 215 \\ \hline
+13 & 50   & Usual Suspects, The (1995) & Crime|Mystery|Thriller           & 2.8158 & 204 \\ \hline
+14 & 592  & Batman (1989)              & Action|Crime|Thriller            & 2.8096 & 189 \\ \hline
+15 & 2959 & Fight Club (1999)          & Action|Crime|Drama|Thriller      & 2.7911 & 218 \\ \hline
+16 & 457  & Fugitive, The (1993)       & Thriller                         & 2.7848 & 190 \\ \hline
+17 & 590  & Dances with Wolves (1990)  & Adventure|Drama|Western          & 2.7257 & 164 \\ \hline
+18 & 380  & True Lies (1994)           & Action|Adventure|Comedy|...       & 2.6952 & 178 \\ \hline
+19 & 780  & Independence Day (1996)    & Action|Adventure|Sci-Fi|Thriller & 2.6861 & 202 \\ \hline
+20 & 47   & Seven (1995)               & Mystery|Thriller                 & 2.6424 & 203 \\ \hline
+\end{tabular}
+\caption{Top-20 phim theo PageRank (resetProbability = 0.15, 10 vòng lặp).}
+\end{table}
+
+\textbf{Nhận xét:}
+\begin{itemize}
+    \item GraphFrames trả về PageRank chưa chuẩn hoá (tổng điểm bằng số đỉnh), nên giá trị
+          chỉ dùng để so sánh tương đối.
+    \item Đỉnh user không có cạnh đi vào, nên mọi user có cùng điểm và chia đều điểm cho các
+          phim mình đã đánh giá. Do đó điểm của một phim xấp xỉ tỉ lệ với
+          $\sum_{u} 1/\text{outDegree}(u)$: một lượt đánh giá từ người ít đánh giá có trọng
+          lượng lớn hơn từ người đánh giá rất nhiều phim. PageRank ở đây cũng không dùng
+          giá trị \texttt{rating}.
+    \item 16/20 phim trùng với top-20 in-degree. Các phim mới vào (\emph{Batman},
+          \emph{The Fugitive}, \emph{Dances with Wolves}, \emph{True Lies}) là phim phổ thông
+          thập niên 1990 được nhiều người dùng ``nhẹ'' đánh giá. Các phim rời khỏi danh sách
+          (\emph{Star Wars V}, \emph{American Beauty}, \emph{Raiders of the Lost Ark},
+          \emph{Lord of the Rings}) chủ yếu được những người dùng đánh giá rất nhiều phim chấm.
+    \item Thể loại chiếm ưu thế là Drama, Thriller và Action; hầu hết là phim ra đời trong
+          giai đoạn 1990--1999.
+\end{itemize}
+
+\section{Exercise 3 (bonus): Motif tìm phim gây tranh cãi}
+
+Một \emph{cặp phân cực} là hai user cùng đánh giá một phim với độ chênh lệch ít nhất 3.0 điểm.
+Nhóm dùng motif hai user cùng trỏ tới một phim, giữ \texttt{a.id < b.id} để mỗi cặp chỉ
+đếm một lần:
+
+\begin{lstlisting}[language=Python, caption={Motif đếm cặp phân cực.}]
+polarized = (g.find("(a)-[e1]->(m); (b)-[e2]->(m)")
+             .filter("a.id < b.id")
+             .filter(F.abs(F.col("e1.rating") - F.col("e2.rating")) >= 3.0)
+             .groupBy(F.col("m.movieId").alias("movieId"))
+             .agg(F.count("*").alias("polarized_pairs")))
+\end{lstlisting}
+
+Để so sánh giữa các phim, nhóm tính thêm \texttt{polarized\_ratio} = số cặp phân cực / tổng
+số cặp người đánh giá $\binom{n}{2}$.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{|r|l|r|r|r|r|}
+\hline
+\textbf{movieId} & \textbf{Tên phim} & \textbf{Cặp phân cực} & \textbf{in-deg} & \textbf{avg} & \textbf{ratio} \\ \hline
+296  & Pulp Fiction (1994)                  & 3083 & 307 & 4.197 & 0.066 \\ \hline
+2571 & Matrix, The (1999)                   & 2633 & 278 & 4.192 & 0.068 \\ \hline
+527  & Schindler's List (1993)              & 1747 & 220 & 4.225 & 0.073 \\ \hline
+356  & Forrest Gump (1994)                  & 1569 & 329 & 4.164 & 0.029 \\ \hline
+110  & Braveheart (1995)                    & 1555 & 237 & 4.032 & 0.056 \\ \hline
+2858 & American Beauty (1999)               & 1499 & 204 & 4.056 & 0.072 \\ \hline
+260  & Star Wars: Episode IV (1977)         & 1485 & 251 & 4.231 & 0.047 \\ \hline
+593  & Silence of the Lambs, The (1991)     & 1402 & 279 & 4.161 & 0.036 \\ \hline
+4993 & Lord of the Rings: Fellowship (2001) & 1178 & 198 & 4.106 & 0.060 \\ \hline
+780  & Independence Day (1996)              & 1166 & 202 & 3.446 & 0.057 \\ \hline
+\end{tabular}
+\caption{Top-10 phim gây tranh cãi nhất theo số cặp phân cực.}
+\end{table}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{|r|l|r|r|r|r|}
+\hline
+\textbf{movieId} & \textbf{Tên phim} & \textbf{Cặp phân cực} & \textbf{in-deg} & \textbf{avg} & \textbf{ratio} \\ \hline
+2427  & Thin Red Line, The (1998)              & 120 & 35 & 3.300 & 0.202 \\ \hline
+2710  & Blair Witch Project, The (1999)        & 370 & 64 & 2.797 & 0.184 \\ \hline
+1274  & Akira (1988)                           & 130 & 39 & 3.744 & 0.175 \\ \hline
+91658 & Girl with the Dragon Tattoo, The (2011) & 149 & 42 & 3.488 & 0.173 \\ \hline
+671   & Mystery Science Theater 3000 (1996)    & 102 & 36 & 3.486 & 0.162 \\ \hline
+\end{tabular}
+\caption{Đối chiếu: tỉ lệ cặp phân cực cao nhất trong các phim có ít nhất 30 lượt đánh giá.}
+\end{table}
+
+\textbf{Ba nhận xét:}
+\begin{enumerate}
+    \item Cả 10 phim đứng đầu theo số cặp phân cực đều nằm trong top-20 in-degree, vì số cặp
+          người đánh giá tăng theo bình phương số người xem: đếm thô chủ yếu đo độ phổ biến.
+    \item Ngay trong top-10, mức độ tranh cãi thực sự khác nhau: \emph{Forrest Gump} có tới
+          1\,569 cặp nhưng chỉ 2.9\% số cặp là phân cực, thấp nhất nhóm, nên thực chất là phim
+          được đa số yêu thích.
+    \item Khi chuẩn hoá theo số cặp, các phim gây chia rẽ thật sự lộ ra, như \emph{The Thin
+          Red Line} (20.2\% cặp phân cực) và \emph{The Blair Witch Project} (18.4\%, điểm
+          trung bình chỉ 2.797), nên tỉ lệ cặp phân cực là thước đo tranh cãi phù hợp hơn.
+\end{enumerate}
+
+\end{document}
