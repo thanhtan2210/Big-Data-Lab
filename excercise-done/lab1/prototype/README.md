@@ -1,0 +1,3 @@
+- Môi trường: WSL Ubuntu, Java 17, Python 3.14, pyspark 4.1.0, Docker.
+- Các bước chạy: docker compose --profile kafka up -d → kích hoạt venv → Run All notebook.
+- Hiện tại source code đang chạy Kafka local, nếu muốn chạy clustering cần sửa lại địa chỉ IP trong BOOTSTRAP để kết mối với các brokers.
