@@ -1,0 +1,404 @@
+
+==================== ex1 ====================
+movies: 9742 phim
+root
+ |-- movieId: integer (nullable = true)
+ |-- title: string (nullable = true)
+ |-- genres: string (nullable = true)
+
+root
+ |-- userId: integer (nullable = true)
+ |-- movieId: integer (nullable = true)
+ |-- rating: double (nullable = true)
+ |-- timestamp: long (nullable = true)
+ |-- eventTime: timestamp (nullable = true)
+
+root
+ |-- userId: integer (nullable = true)
+ |-- movieId: integer (nullable = true)
+ |-- tag: string (nullable = true)
+ |-- timestamp: long (nullable = true)
+ |-- tagTime: timestamp (nullable = true)
+
+[ratings] batch 0: 100 dòng, eventTime từ 1996-03-29 18:36:55 đến 1996-04-17 17:08:17
++------+-------+------+---------+-------------------+
+|userId|movieId|rating|timestamp|eventTime          |
++------+-------+------+---------+-------------------+
+|429   |22     |4.0   |828124615|1996-03-29 18:36:55|
+|429   |150    |5.0   |828124615|1996-03-29 18:36:55|
+|429   |161    |5.0   |828124615|1996-03-29 18:36:55|
++------+-------+------+---------+-------------------+
+only showing top 3 rows
+[ratings] batch 1: 100 dòng, eventTime từ 1996-04-17 17:08:17 đến 1996-04-18 11:46:47
+[tags] batch 0: 100 dòng, tagTime từ 2006-01-13 19:09:12 đến 2006-01-13 19:47:24
++------+-------+------------------------+----------+-------------------+
+|userId|movieId|tag                     |timestamp |tagTime            |
++------+-------+------------------------+----------+-------------------+
+|474   |3181   |shakespeare             |1137179352|2006-01-13 19:09:12|
+|474   |6912   |rita hayworth can dance!|1137179371|2006-01-13 19:09:31|
+|474   |2494   |holocaust               |1137179426|2006-01-13 19:10:26|
++------+-------+------------------------+----------+-------------------+
+only showing top 3 rows
+[tags] batch 1: 100 dòng, tagTime từ 2006-01-13 19:47:31 đến 2006-01-14 01:01:26
+[ratings] batch 2: 100 dòng, eventTime từ 1996-04-18 11:46:47 đến 1996-05-12 22:21:53
+[tags] batch 2: 100 dòng, tagTime từ 2006-01-14 01:01:26 đến 2006-01-14 01:26:07
+[tags] batch 3: 100 dòng, tagTime từ 2006-01-14 01:26:11 đến 2006-01-14 01:44:01
+[ratings] batch 3: 100 dòng, eventTime từ 1996-05-12 22:21:53 đến 1996-05-14 07:28:17
+[tags] batch 4: 100 dòng, tagTime từ 2006-01-14 01:44:10 đến 2006-01-14 02:33:58
+[ratings] batch 4: 100 dòng, eventTime từ 1996-05-14 07:28:17 đến 1996-05-14 13:16:36
+[ratings] batch 5: 100 dòng, eventTime từ 1996-05-14 13:16:36 đến 1996-05-14 20:19:08
+[tags] batch 5: 100 dòng, tagTime từ 2006-01-14 02:34:08 đến 2006-01-15 23:33:55
+[tags] batch 6: 100 dòng, tagTime từ 2006-01-15 23:34:12 đến 2006-01-16 01:19:08
+[ratings] batch 6: 100 dòng, eventTime từ 1996-05-14 20:19:08 đến 1996-05-18 20:03:06
+
+==================== ex2 ====================
+-------------------------------------------
+Batch: 0
+-------------------------------------------
++---------+---------+----------+
+|genre    |n_ratings|avg_rating|
++---------+---------+----------+
+|Drama    |52       |4.154     |
+|Comedy   |37       |3.892     |
+|Romance  |33       |4.182     |
+|Action   |23       |3.522     |
+|Adventure|23       |3.522     |
+|Thriller |22       |4.045     |
+|Crime    |15       |3.667     |
+|Children |12       |3.917     |
+|Sci-Fi   |7        |3.429     |
+|Animation|6        |4.5       |
++---------+---------+----------+
+only showing top 10 rows
+-------------------------------------------
+Batch: 1
+-------------------------------------------
++---------+---------+----------+
+|genre    |n_ratings|avg_rating|
++---------+---------+----------+
+|Drama    |103      |4.146     |
+|Comedy   |77       |3.792     |
+|Romance  |55       |4.036     |
+|Thriller |55       |3.855     |
+|Action   |52       |3.423     |
+|Adventure|35       |3.486     |
+|Crime    |34       |3.971     |
+|Sci-Fi   |17       |2.882     |
+|Children |15       |4.067     |
+|Mystery  |13       |3.308     |
++---------+---------+----------+
+only showing top 10 rows
+-------------------------------------------
+Batch: 2
+-------------------------------------------
++---------+---------+----------+
+|genre    |n_ratings|avg_rating|
++---------+---------+----------+
+|Drama    |145      |4.028     |
+|Comedy   |114      |3.746     |
+|Thriller |91       |3.769     |
+|Action   |83       |3.41      |
+|Romance  |75       |3.973     |
+|Adventure|66       |3.485     |
+|Crime    |60       |3.817     |
+|Children |27       |3.889     |
+|Sci-Fi   |26       |3.0       |
+|Fantasy  |19       |4.158     |
++---------+---------+----------+
+only showing top 10 rows
+-------------------------------------------
+Batch: 3
+-------------------------------------------
++---------+---------+----------+
+|genre    |n_ratings|avg_rating|
++---------+---------+----------+
+|Drama    |182      |4.005     |
+|Comedy   |155      |3.613     |
+|Thriller |125      |3.776     |
+|Action   |120      |3.342     |
+|Romance  |92       |3.826     |
+|Adventure|90       |3.478     |
+|Crime    |85       |3.765     |
+|Sci-Fi   |40       |3.0       |
+|Children |33       |3.818     |
+|Fantasy  |25       |3.92      |
++---------+---------+----------+
+only showing top 10 rows
+-------------------------------------------
+Batch: 4
+-------------------------------------------
++---------+---------+----------+
+|genre    |n_ratings|avg_rating|
++---------+---------+----------+
+|Drama    |230      |4.043     |
+|Comedy   |195      |3.621     |
+|Action   |142      |3.373     |
+|Thriller |139      |3.791     |
+|Romance  |113      |3.805     |
+|Adventure|110      |3.464     |
+|Crime    |98       |3.796     |
+|Children |51       |3.784     |
+|Sci-Fi   |51       |3.0       |
+|Fantasy  |37       |3.865     |
++---------+---------+----------+
+only showing top 10 rows
+-------------------------------------------
+Batch: 5
+-------------------------------------------
++---------+---------+----------+
+|genre    |n_ratings|avg_rating|
++---------+---------+----------+
+|Drama    |270      |3.956     |
+|Comedy   |224      |3.567     |
+|Action   |173      |3.416     |
+|Thriller |169      |3.757     |
+|Adventure|130      |3.485     |
+|Romance  |128      |3.719     |
+|Crime    |115      |3.765     |
+|Sci-Fi   |68       |3.147     |
+|Children |64       |3.75      |
+|Fantasy  |49       |3.755     |
++---------+---------+----------+
+only showing top 10 rows
+[ex2_hot_genres] batch cuối=5 watermark=None dòng bị watermark loại (batch cuối)=0
+
+==================== ex3 ====================
+-------- Batch 0: 4 cửa sổ, tối đa 3 dòng/cửa sổ --------
++------------------------------------------+-------+----------------------------------+---+----+
+|window                                    |movieId|title                             |cnt|rank|
++------------------------------------------+-------+----------------------------------+---+----+
+|{1996-04-17 17:05:00, 1996-04-17 17:10:00}|34     |Babe (1995)                       |1  |1   |
+|{1996-04-17 17:05:00, 1996-04-17 17:10:00}|39     |Clueless (1995)                   |1  |2   |
+|{1996-04-17 17:05:00, 1996-04-17 17:10:00}|72     |Kicking and Screaming (1995)      |1  |3   |
+|{1996-04-17 16:50:00, 1996-04-17 16:55:00}|1      |Toy Story (1995)                  |1  |1   |
+|{1996-04-17 16:50:00, 1996-04-17 16:55:00}|6      |Heat (1995)                       |1  |2   |
+|{1996-04-17 16:50:00, 1996-04-17 16:55:00}|16     |Casino (1995)                     |1  |3   |
+|{1996-04-12 15:15:00, 1996-04-12 15:20:00}|1      |Toy Story (1995)                  |1  |1   |
+|{1996-04-12 15:15:00, 1996-04-12 15:20:00}|2      |Jumanji (1995)                    |1  |2   |
+|{1996-04-12 15:15:00, 1996-04-12 15:20:00}|5      |Father of the Bride Part II (1995)|1  |3   |
+|{1996-03-29 18:35:00, 1996-03-29 18:40:00}|22     |Copycat (1995)                    |1  |1   |
+|{1996-03-29 18:35:00, 1996-03-29 18:40:00}|48     |Pocahontas (1995)                 |1  |2   |
+|{1996-03-29 18:35:00, 1996-03-29 18:40:00}|60     |Indian in the Cupboard, The (1995)|1  |3   |
++------------------------------------------+-------+----------------------------------+---+----+
+
+-------- Batch 1: 6 cửa sổ, tối đa 3 dòng/cửa sổ --------
++------------------------------------------+-------+---------------------------+---+----+
+|window                                    |movieId|title                      |cnt|rank|
++------------------------------------------+-------+---------------------------+---+----+
+|{1996-04-18 11:45:00, 1996-04-18 11:50:00}|22     |Copycat (1995)             |1  |1   |
+|{1996-04-18 11:45:00, 1996-04-18 11:50:00}|23     |Assassins (1995)           |1  |2   |
+|{1996-04-18 11:45:00, 1996-04-18 11:50:00}|122    |Boomerang (1992)           |1  |3   |
+|{1996-04-18 11:35:00, 1996-04-18 11:40:00}|10     |GoldenEye (1995)           |1  |1   |
+|{1996-04-17 17:05:00, 1996-04-17 17:10:00}|34     |Babe (1995)                |1  |1   |
+|{1996-04-17 17:05:00, 1996-04-17 17:10:00}|39     |Clueless (1995)            |1  |2   |
+|{1996-04-17 17:05:00, 1996-04-17 17:10:00}|47     |Seven (a.k.a. Se7en) (1995)|1  |3   |
+|{1996-04-17 16:50:00, 1996-04-17 16:55:00}|1      |Toy Story (1995)           |1  |1   |
+|{1996-04-17 16:50:00, 1996-04-17 16:55:00}|6      |Heat (1995)                |1  |2   |
+|{1996-04-17 16:50:00, 1996-04-17 16:55:00}|16     |Casino (1995)              |1  |3   |
+|{1996-04-12 15:15:00, 1996-04-12 15:20:00}|1      |Toy Story (1995)           |1  |1   |
+|{1996-04-12 15:15:00, 1996-04-12 15:20:00}|2      |Jumanji (1995)             |1  |2   |
++------------------------------------------+-------+---------------------------+---+----+
+only showing top 12 rows
+-------- Batch 2: 18 cửa sổ, tối đa 3 dòng/cửa sổ --------
++------------------------------------------+-------+-----------------------------------------+---+----+
+|window                                    |movieId|title                                    |cnt|rank|
++------------------------------------------+-------+-----------------------------------------+---+----+
+|{1996-05-12 22:20:00, 1996-05-12 22:25:00}|1      |Toy Story (1995)                         |1  |1   |
+|{1996-05-12 22:20:00, 1996-05-12 22:25:00}|10     |GoldenEye (1995)                         |1  |2   |
+|{1996-05-12 22:20:00, 1996-05-12 22:25:00}|110    |Braveheart (1995)                        |1  |3   |
+|{1996-05-12 22:15:00, 1996-05-12 22:20:00}|153    |Batman Forever (1995)                    |1  |1   |
+|{1996-05-12 22:15:00, 1996-05-12 22:20:00}|296    |Pulp Fiction (1994)                      |1  |2   |
+|{1996-05-12 22:15:00, 1996-05-12 22:20:00}|318    |Shawshank Redemption, The (1994)         |1  |3   |
+|{1996-05-06 16:35:00, 1996-05-06 16:40:00}|32     |Twelve Monkeys (a.k.a. 12 Monkeys) (1995)|1  |1   |
+|{1996-05-06 16:35:00, 1996-05-06 16:40:00}|39     |Clueless (1995)                          |1  |2   |
+|{1996-05-06 16:35:00, 1996-05-06 16:40:00}|47     |Seven (a.k.a. Se7en) (1995)              |1  |3   |
+|{1996-05-06 16:30:00, 1996-05-06 16:35:00}|1      |Toy Story (1995)                         |1  |1   |
+|{1996-05-06 16:30:00, 1996-05-06 16:35:00}|150    |Apollo 13 (1995)                         |1  |2   |
+|{1996-05-06 16:30:00, 1996-05-06 16:35:00}|153    |Batman Forever (1995)                    |1  |3   |
++------------------------------------------+-------+-----------------------------------------+---+----+
+only showing top 12 rows
+-------- Batch 3: 24 cửa sổ, tối đa 3 dòng/cửa sổ --------
++------------------------------------------+-------+----------------------------+---+----+
+|window                                    |movieId|title                       |cnt|rank|
++------------------------------------------+-------+----------------------------+---+----+
+|{1996-05-14 07:25:00, 1996-05-14 07:30:00}|150    |Apollo 13 (1995)            |1  |1   |
+|{1996-05-14 07:25:00, 1996-05-14 07:30:00}|153    |Batman Forever (1995)       |1  |2   |
+|{1996-05-14 07:25:00, 1996-05-14 07:30:00}|296    |Pulp Fiction (1994)         |1  |3   |
+|{1996-05-13 16:10:00, 1996-05-13 16:15:00}|110    |Braveheart (1995)           |1  |1   |
+|{1996-05-13 16:10:00, 1996-05-13 16:15:00}|111    |Taxi Driver (1976)          |1  |2   |
+|{1996-05-13 16:10:00, 1996-05-13 16:15:00}|160    |Congo (1995)                |1  |3   |
+|{1996-05-13 16:05:00, 1996-05-13 16:10:00}|150    |Apollo 13 (1995)            |1  |1   |
+|{1996-05-13 16:05:00, 1996-05-13 16:10:00}|153    |Batman Forever (1995)       |1  |2   |
+|{1996-05-13 16:05:00, 1996-05-13 16:10:00}|161    |Crimson Tide (1995)         |1  |3   |
+|{1996-05-12 22:35:00, 1996-05-12 22:40:00}|69     |Friday (1995)               |1  |1   |
+|{1996-05-12 22:35:00, 1996-05-12 22:40:00}|355    |Flintstones, The (1994)     |1  |2   |
+|{1996-05-12 22:35:00, 1996-05-12 22:40:00}|552    |Three Musketeers, The (1993)|1  |3   |
++------------------------------------------+-------+----------------------------+---+----+
+only showing top 12 rows
+-------- Batch 4: 30 cửa sổ, tối đa 3 dòng/cửa sổ --------
++------------------------------------------+-------+-----------------------------------------------------------------+---+----+
+|window                                    |movieId|title                                                            |cnt|rank|
++------------------------------------------+-------+-----------------------------------------------------------------+---+----+
+|{1996-05-14 13:15:00, 1996-05-14 13:20:00}|153    |Batman Forever (1995)                                            |1  |1   |
+|{1996-05-14 13:15:00, 1996-05-14 13:20:00}|165    |Die Hard: With a Vengeance (1995)                                |1  |2   |
+|{1996-05-14 13:15:00, 1996-05-14 13:20:00}|296    |Pulp Fiction (1994)                                              |1  |3   |
+|{1996-05-14 07:50:00, 1996-05-14 07:55:00}|121    |Boys of St. Vincent, The (1992)                                  |1  |1   |
+|{1996-05-14 07:50:00, 1996-05-14 07:55:00}|126    |NeverEnding Story III, The (1994)                                |1  |2   |
+|{1996-05-14 07:50:00, 1996-05-14 07:55:00}|199    |Umbrellas of Cherbourg, The (Parapluies de Cherbourg, Les) (1964)|1  |3   |
+|{1996-05-14 07:45:00, 1996-05-14 07:50:00}|26     |Othello (1995)                                                   |1  |1   |
+|{1996-05-14 07:45:00, 1996-05-14 07:50:00}|82     |Antonia's Line (Antonia) (1995)                                  |1  |2   |
+|{1996-05-14 07:45:00, 1996-05-14 07:50:00}|146    |Amazing Panda Adventure, The (1995)                              |1  |3   |
+|{1996-05-14 07:40:00, 1996-05-14 07:45:00}|46     |How to Make an American Quilt (1995)                             |1  |1   |
+|{1996-05-14 07:40:00, 1996-05-14 07:45:00}|104    |Happy Gilmore (1996)                                             |1  |2   |
+|{1996-05-14 07:40:00, 1996-05-14 07:45:00}|107    |Muppet Treasure Island (1996)                                    |1  |3   |
++------------------------------------------+-------+-----------------------------------------------------------------+---+----+
+only showing top 12 rows
+[ex3_trending] batch cuối=4 watermark=1996-05-14T07:18:17.000Z dòng bị watermark loại (batch cuối)=0
+Kế hoạch thực thi (EventTimeWatermark nằm trước bước gom theo cửa sổ):
+== Physical Plan ==
+*(5) HashAggregate(keys=[window#3681-T600000ms, movieId#81], functions=[count(1)])
++- StateStoreSave [window#3681-T600000ms, movieId#81], state info [ checkpoint = <unknown>, runId = 9f17e343-b071-467a-8034-57051214262e, opId = 0, ver = 0, numPartitions = 4] stateStoreCkptIds = None, Append, -9223372036854775808, -9223372036854775808, 2
+   +- *(4) HashAggregate(keys=[window#3681-T600000ms, movieId#81], functions=[merge_count(1)])
+      +- StateStoreRestore [window#3681-T600000ms, movieId#81], state info [ checkpoint = <unknown>, runId = 9f17e343-b071-467a-8034-57051214262e, opId = 0, ver = 0, numPartitions = 4] stateStoreCkptIds = None, 2
+         +- *(3) HashAggregate(keys=[window#3681-T600000ms, movieId#81], functions=[merge_count(1)])
+            +- Exchange hashpartitioning(window#3681-T600000ms, movieId#81, 4), REQUIRED_BY_STATEFUL_OPERATOR, [plan_id=7544]
+               +- *(2) HashAggregate(keys=[window#3681-T600000ms, movieId#81], functions=[partial_count(1)])
+                  +- *(2) Project [named_struct(start, knownnullable(precisetimestampconversion(((precisetimestampconversion(eventTime#88-T600000ms, TimestampType, LongType) - CASE WHEN (((precisetimestampconversion(eventTime#88-T600000ms, TimestampType, LongType) - 0) % 300000000) < 0) THEN (((precisetimestampconversion(eventTime#88-T600000ms, TimestampType, LongType) - 0) % 300000000) + 300000000) ELSE ((precisetimestampconversion(eventTime#88-T600000ms, TimestampType, LongType) - 0) % 300000000) END) - 0), LongType, TimestampType)), end, knownnullable(precisetimestampconversion((((precisetimestampconversion(eventTime#88-T600000ms, TimestampType, LongType) - CASE WHEN (((precisetimestampconversion(eventTime#88-T600000ms, TimestampType, LongType) - 0) % 300000000) < 0) THEN (((precisetimestampconversion(eventTime#88-T600000ms, TimestampType, LongType) - 0) % 300000000) + 300000000) ELSE ((precisetimestampconversion(eventTime#88-T600000ms, TimestampType, LongType) - 0) % 300000000) END) - 0) + 300000000), LongType, TimestampType))) AS window#3681-T600000ms, movieId#81]
+                     +- *(2) Filter isnotnull(eventTime#88-T600000ms)
+                        +- EventTimeWatermark 03a490e3-7196-431d-b12f-0d1c5462f9a9, eventTime#88: timestamp, 10 minutes
+                           +- *(1) Project [try_cast(trim(d#79.movieId, None) as int) AS movieId#81, timestamp_seconds(try_cast(trim(d#79.timestamp, None) as bigint)) AS eventTime#88]
+                              +- Project [from_json(StructField(userId,StringType,true), StructField(movieId,StringType,true), StructField(rating,StringType,true), StructField(timestamp,StringType,true), cast(value#73 as string), Some(Etc/UTC), false) AS d#79]
+                                 +- Filter (atleastnnonnulls(4, try_cast(trim(from_json(StructField(userId,StringType,true), cast(value#73 as string), Some(Etc/UTC), false).userId, None) as int), try_cast(trim(from_json(StructField(movieId,StringType,true), cast(value#73 as string), Some(Etc/UTC), false).movieId, None) as int), try_cast(trim(from_json(StructField(rating,StringType,true), cast(value#73 as string), Some(Etc/UTC), false).rating, None) as double), try_cast(trim(from_json(StructField(timestamp,StringType,true), cast(value#73 as string), Some(Etc/UTC), false).timestamp, None) as bigint)) AND ((try_cast(trim(from_json(StructField(rating,StringType,true), cast(value#73 as string), Some(Etc/UTC), false).rating, None) as double) >= 0.5) AND (try_cast(trim(from_json(StructField(rating,StringType,true), cast(value#73 as string), Some(Etc/UTC), false).rating, None) as double) <= 5.0)))
+                                    +- StreamingRelation kafka, [key#72, value#73, topic#74, partition#75, offset#76L, timestamp#77, timestampType#78]
+
+
+
+==================== ex4 ====================
+-------------------------------------------
+Batch: 0
+-------------------------------------------
++-------+-------------+------+-------------------+-------------------+
+|movieId|tag          |rating|ratingTime         |tagTime            |
++-------+-------------+------+-------------------+-------------------+
+|110    |scotland     |3.0   |1996-04-17 17:08:17|2006-01-13 19:36:14|
+|150    |nasa         |5.0   |1996-03-29 18:36:55|2006-01-13 19:36:17|
+|150    |nasa         |2.0   |1996-04-17 17:08:17|2006-01-13 19:36:17|
+|349    |tom clancy   |3.0   |1996-03-29 18:36:55|2006-01-13 19:36:01|
+|608    |coen brothers|5.0   |1996-04-17 16:50:09|2006-01-13 19:36:08|
+|588    |disney       |5.0   |1996-03-29 18:36:55|2006-01-13 19:36:11|
+|17     |jane austen  |5.0   |1996-04-17 16:50:09|2006-01-13 19:39:13|
+|16     |mafia        |4.0   |1996-04-17 16:50:09|2006-01-13 19:47:20|
+|222    |ireland      |4.0   |1996-03-29 18:36:55|2006-01-13 19:47:24|
+|34     |animal movie |4.0   |1996-04-17 17:08:17|2006-01-13 19:35:56|
++-------+-------------+------+-------------------+-------------------+
+only showing top 10 rows
+-------------------------------------------
+Batch: 1
+-------------------------------------------
++-------+-----------------+------+-------------------+-------------------+
+|movieId|tag              |rating|ratingTime         |tagTime            |
++-------+-----------------+------+-------------------+-------------------+
+|150    |nasa             |5.0   |1996-04-18 11:46:45|2006-01-13 19:36:17|
+|261    |louisa may alcott|5.0   |1996-03-29 18:36:56|2006-01-13 19:48:08|
+|261    |louisa may alcott|4.0   |1996-04-17 17:08:18|2006-01-13 19:48:08|
+|349    |tom clancy       |5.0   |1996-04-18 11:46:45|2006-01-13 19:36:01|
+|588    |disney           |5.0   |1996-04-18 11:46:45|2006-01-13 19:36:11|
+|36     |nun              |5.0   |1996-04-17 16:50:09|2006-01-13 22:27:07|
+|318    |stephen king     |4.0   |1996-04-17 17:08:18|2006-01-13 19:39:31|
+|318    |stephen king     |5.0   |1996-04-18 11:46:46|2006-01-13 19:39:31|
+|235    |movie business   |5.0   |1996-04-17 17:08:17|2006-01-13 19:47:31|
++-------+-----------------+------+-------------------+-------------------+
+
+-------------------------------------------
+Batch: 2
+-------------------------------------------
++-------+-----------------+------+-------------------+-------------------+
+|movieId|tag              |rating|ratingTime         |tagTime            |
++-------+-----------------+------+-------------------+-------------------+
+|150    |nasa             |3.0   |1996-04-23 08:11:46|2006-01-13 19:36:17|
+|110    |scotland         |3.0   |1996-04-23 08:23:52|2006-01-13 19:36:14|
+|150    |nasa             |5.0   |1996-05-01 08:29:51|2006-01-13 19:36:17|
+|261    |louisa may alcott|5.0   |1996-05-01 08:35:33|2006-01-13 19:48:08|
+|150    |nasa             |5.0   |1996-05-06 16:33:26|2006-01-13 19:36:17|
+|110    |scotland         |4.0   |1996-05-06 16:35:00|2006-01-13 19:36:14|
+|110    |scotland         |3.0   |1996-05-12 22:21:53|2006-01-13 19:36:14|
+|588    |disney           |3.0   |1996-04-23 08:15:30|2006-01-13 19:36:11|
+|17     |jane austen      |3.0   |1996-04-23 08:30:46|2006-01-13 19:39:13|
+|222    |ireland          |4.0   |1996-05-01 08:38:13|2006-01-13 19:47:24|
++-------+-----------------+------+-------------------+-------------------+
+only showing top 10 rows
+-------------------------------------------
+Batch: 3
+-------------------------------------------
++-------+---------------+------+-------------------+-------------------+
+|movieId|tag            |rating|ratingTime         |tagTime            |
++-------+---------------+------+-------------------+-------------------+
+|150    |nasa           |5.0   |1996-05-13 16:06:49|2006-01-13 19:36:17|
+|110    |scotland       |5.0   |1996-05-13 16:10:11|2006-01-13 19:36:14|
+|150    |nasa           |5.0   |1996-05-14 07:27:34|2006-01-13 19:36:17|
+|222    |ireland        |1.0   |1996-05-12 22:26:10|2006-01-13 19:47:24|
+|593    |hannibal lector|5.0   |1996-05-12 22:29:27|2006-01-13 19:36:22|
+|364    |disney         |4.0   |1996-05-12 22:30:09|2006-01-13 19:35:59|
+|349    |tom clancy     |4.0   |1996-05-13 16:07:24|2006-01-13 19:36:01|
+|454    |john grisham   |4.0   |1996-05-12 22:30:20|2006-01-13 19:47:38|
+|36     |death penalty  |5.0   |1996-04-17 16:50:09|2006-01-14 01:32:43|
+|34     |animal movie   |5.0   |1996-05-12 22:22:11|2006-01-13 19:35:56|
++-------+---------------+------+-------------------+-------------------+
+only showing top 10 rows
+-------------------------------------------
+Batch: 4
+-------------------------------------------
++-------+---------+------+-------------------+-------------------+
+|movieId|tag      |rating|ratingTime         |tagTime            |
++-------+---------+------+-------------------+-------------------+
+|110    |scotland |4.0   |1996-05-14 07:30:53|2006-01-13 19:36:14|
+|440    |president|4.0   |1996-05-14 07:41:56|2006-01-13 22:28:49|
+|307    |death    |5.0   |1996-04-17 17:08:18|2006-01-14 01:44:47|
+|307    |death    |5.0   |1996-05-14 07:40:44|2006-01-14 01:44:47|
+|150    |space    |5.0   |1996-03-29 18:36:55|2006-01-14 02:20:33|
+|150    |space    |2.0   |1996-04-17 17:08:17|2006-01-14 02:20:33|
+|150    |space    |5.0   |1996-04-18 11:46:45|2006-01-14 02:20:33|
+|150    |space    |3.0   |1996-04-23 08:11:46|2006-01-14 02:20:33|
+|150    |space    |5.0   |1996-05-01 08:29:51|2006-01-14 02:20:33|
+|150    |space    |5.0   |1996-05-06 16:33:26|2006-01-14 02:20:33|
++-------+---------+------+-------------------+-------------------+
+only showing top 10 rows
+-------------------------------------------
+Batch: 5
+-------------------------------------------
++-------+-----------------+------+-------------------+-------------------+
+|movieId|tag              |rating|ratingTime         |tagTime            |
++-------+-----------------+------+-------------------+-------------------+
+|110    |scotland         |3.0   |1996-05-14 13:18:58|2006-01-13 19:36:14|
+|261    |louisa may alcott|4.0   |1996-05-14 13:21:51|2006-01-13 19:48:08|
+|150    |nasa             |3.0   |1996-05-14 20:19:08|2006-01-13 19:36:17|
+|150    |space            |3.0   |1996-05-14 20:19:08|2006-01-14 02:20:33|
+|150    |moon             |3.0   |1996-05-14 20:19:08|2006-01-14 02:20:34|
+|52     |adoption         |5.0   |1996-04-17 16:50:09|2006-01-14 02:38:35|
+|52     |prostitution     |5.0   |1996-04-17 16:50:09|2006-01-14 02:39:31|
+|300    |tv               |4.0   |1996-03-29 18:36:56|2006-01-14 02:39:36|
+|300    |tv               |4.0   |1996-04-17 17:08:18|2006-01-14 02:39:36|
+|300    |tv               |4.0   |1996-05-01 08:31:45|2006-01-14 02:39:36|
++-------+-----------------+------+-------------------+-------------------+
+only showing top 10 rows
+[ex4_rating_tag] batch cuối=5 watermark=1996-05-14T13:06:36.000Z dòng bị watermark loại (batch cuối)=0
+Kế hoạch thực thi (EventTimeWatermark trên cả hai nhánh của phép join):
+== Physical Plan ==
+*(5) Project [movieId#81, tag#113, rating#82, ratingTime#3684-T600000ms, tagTime#112-T600000ms]
++- StreamingSymmetricHashJoin [movieId#81], [tagMovieId#3685], Inner, condition = [ leftOnly = null, rightOnly = null, both = null, full = null ], state info [ checkpoint = <unknown>, runId = c5cc9d22-c5e0-494c-96b3-094975771cdb, opId = 0, ver = 0, numPartitions = 4] stateStoreCkptIds = None, -9223372036854775808, -9223372036854775808, state cleanup [ left = null, right = null ], 2
+   :- Exchange hashpartitioning(movieId#81, 4), REQUIRED_BY_STATEFUL_OPERATOR, [plan_id=9735]
+   :  +- *(2) Project [movieId#81, rating#82, eventTime#88-T600000ms AS ratingTime#3684-T600000ms]
+   :     +- EventTimeWatermark 1fd910ff-23e9-4194-8fa0-7c40b42fafc2, eventTime#88: timestamp, 10 minutes
+   :        +- *(1) Project [try_cast(trim(d#79.movieId, None) as int) AS movieId#81, try_cast(trim(d#79.rating, None) as double) AS rating#82, timestamp_seconds(try_cast(trim(d#79.timestamp, None) as bigint)) AS eventTime#88]
+   :           +- Project [from_json(StructField(userId,StringType,true), StructField(movieId,StringType,true), StructField(rating,StringType,true), StructField(timestamp,StringType,true), cast(value#73 as string), Some(Etc/UTC), false) AS d#79]
+   :              +- Filter ((atleastnnonnulls(4, try_cast(trim(from_json(StructField(userId,StringType,true), cast(value#73 as string), Some(Etc/UTC), false).userId, None) as int), try_cast(trim(from_json(StructField(movieId,StringType,true), cast(value#73 as string), Some(Etc/UTC), false).movieId, None) as int), try_cast(trim(from_json(StructField(rating,StringType,true), cast(value#73 as string), Some(Etc/UTC), false).rating, None) as double), try_cast(trim(from_json(StructField(timestamp,StringType,true), cast(value#73 as string), Some(Etc/UTC), false).timestamp, None) as bigint)) AND ((try_cast(trim(from_json(StructField(rating,StringType,true), cast(value#73 as string), Some(Etc/UTC), false).rating, None) as double) >= 0.5) AND (try_cast(trim(from_json(StructField(rating,StringType,true), cast(value#73 as string), Some(Etc/UTC), false).rating, None) as double) <= 5.0))) AND isnotnull(try_cast(trim(from_json(StructField(movieId,StringType,true), cast(value#73 as string), Some(Etc/UTC), false).movieId, None) as int)))
+   :                 +- StreamingRelation kafka, [key#72, value#73, topic#74, partition#75, offset#76L, timestamp#77, timestampType#78]
+   +- Exchange hashpartitioning(tagMovieId#3685, 4), REQUIRED_BY_STATEFUL_OPERATOR, [plan_id=9743]
+      +- *(4) Project [movieId#105 AS tagMovieId#3685, tag#113, tagTime#112-T600000ms]
+         +- EventTimeWatermark fad7b171-a96e-4aaa-b0a4-d56d976ae25b, tagTime#112: timestamp, 10 minutes
+            +- *(3) Project [try_cast(trim(d#103.movieId, None) as int) AS movieId#105, lower(trim(trim(d#103.tag, None), None)) AS tag#113, timestamp_seconds(try_cast(trim(d#103.timestamp, None) as bigint)) AS tagTime#112]
+               +- Project [from_json(StructField(userId,StringType,true), StructField(movieId,StringType,true), StructField(tag,StringType,true), StructField(timestamp,StringType,true), cast(value#97 as string), Some(Etc/UTC), false) AS d#103]
+                  +- Filter ((atleastnnonnulls(3, try_cast(trim(from_json(StructField(userId,StringType,true), cast(value#97 as string), Some(Etc/UTC), false).userId, None) as int), try_cast(trim(from_json(StructField(movieId,StringType,true), cast(value#97 as string), Some(Etc/UTC), false).movieId, None) as int), try_cast(trim(from_json(StructField(timestamp,StringType,true), cast(value#97 as string), Some(Etc/UTC), false).timestamp, None) as bigint)) AND (length(lower(trim(trim(from_json(StructField(tag,StringType,true), cast(value#97 as string), Some(Etc/UTC), false).tag, None), None))) > 0)) AND isnotnull(try_cast(trim(from_json(StructField(movieId,StringType,true), cast(value#97 as string), Some(Etc/UTC), false).movieId, None) as int)))
+                     +- StreamingRelation kafka, [key#96, value#97, topic#98, partition#99, offset#100L, timestamp#101, timestampType#102]
+
+
