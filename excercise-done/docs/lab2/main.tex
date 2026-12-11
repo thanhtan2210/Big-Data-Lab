@@ -8,6 +8,61 @@
 \makecover{Lab 2 Assignment}{Spark Structured Streaming}
 \newpage
 
+\section{Tổng quan}
+
+Lab 2 xử lý dữ liệu MovieLens như một \textbf{luồng sự kiện liên tục} thay vì một bảng có
+sẵn. Ý tưởng chính của Spark Structured Streaming là coi stream như một \emph{bảng không
+giới hạn} (unbounded table): mỗi bản ghi mới đến được nối thêm vào cuối bảng, và câu truy
+vấn được viết như trên một DataFrame bình thường. Spark tự chạy lại câu truy vấn theo từng
+\emph{micro-batch}, chỉ xử lý phần dữ liệu mới và cập nhật kết quả.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[row/.style={draw=cData!70!black, fill=cData!#1, minimum width=31mm,
+                                minimum height=4.2mm, inner sep=0, font=\scriptsize}]
+    \foreach \t/\x/\n in {1/0/1, 2/3.9/2, 3/7.8/3} {
+        \node[font=\small\bfseries] at (\x+1.3, 0.55) {Trigger \t};
+        \foreach \i in {1,...,\n} {
+            \pgfmathtruncatemacro{\fresh}{\i==\n ? 1 : 0}
+            \ifnum\fresh=1
+                \node[row=35] at (\x+1.3, -\i*0.5) {dữ liệu đến ở trigger \i};
+            \else
+                \node[row=8] at (\x+1.3, -\i*0.5) {dữ liệu trigger \i};
+            \fi
+        }
+        \node[blk=cOut, font=\scriptsize, minimum height=6mm] (r\t) at (\x+1.3, -2.35) {kết quả sau trigger \t};
+        \draw[arr] (\x+1.3, -\n*0.5-0.25) -- (r\t);
+    }
+    \node[lbl, anchor=west] at (11.0,-0.75) {bảng\\không giới hạn};
+    \node[lbl, anchor=west] at (11.0,-2.35) {bảng\\kết quả};
+\end{tikzpicture}
+\caption{Mô hình ``bảng không giới hạn'': mỗi trigger nối thêm dữ liệu mới (màu đậm) vào bảng
+đầu vào và cập nhật bảng kết quả.}
+\end{figure}
+
+Kết quả được ghi ra theo một trong ba \textbf{chế độ xuất} (output mode):
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{|l|p{7.2cm}|l|}
+\hline
+\textbf{Chế độ} & \textbf{Ghi ra sau mỗi trigger} & \textbf{Dùng ở} \\ \hline
+\texttt{append}   & Chỉ các dòng mới, đã chắc chắn không thay đổi nữa. & Exercise 4 \\ \hline
+\texttt{complete} & Toàn bộ bảng kết quả (chỉ dùng được khi có gom nhóm). & Exercise 2, 3 \\ \hline
+\texttt{update}   & Chỉ các dòng vừa thay đổi so với trigger trước. & --- \\ \hline
+\end{tabular}
+\caption{Ba chế độ xuất của Structured Streaming.}
+\end{table}
+
+Bốn bài tập của Lab 2:
+\begin{enumerate}
+    \item Đọc 3 topic, giới hạn 100 bản ghi mỗi trigger, ép kiểu theo schema.
+    \item \textbf{Static-stream join}: ghép stream đánh giá với bảng phim để tìm thể loại ``hot''.
+    \item \textbf{Cửa sổ thời gian + watermark}: top 3 phim trong mỗi cửa sổ 5 phút.
+    \item \textbf{Stream-stream join}: ghép hai stream ratings và tags theo phim.
+\end{enumerate}
+
 \section{Môi trường và dữ liệu}
 
 \begin{itemize}
@@ -29,6 +84,28 @@ ra trước được gửi trước), nhóm ghi \texttt{ratings} và \texttt{tag
 \texttt{timestamp}, mỗi topic \textbf{1 partition} (Kafka chỉ đảm bảo thứ tự trong từng
 partition; cách tạo topic trong phần phụ lục của Lab 1 cũng dùng 1 partition).
 
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=5mm and 7mm]
+    \foreach \i in {0,...,11} {
+        \pgfmathsetmacro{\c}{\i<4 ? 30 : (\i<8 ? 18 : 8)}
+        \draw[fill=cKafka!\c, draw=cKafka!70!black] (\i*0.45,0) rectangle ++(0.4,0.5);
+    }
+    \node[lbl, anchor=south west] at (0,0.6) {\texttt{Lab1\_ratings}: 1 partition, sắp theo \texttt{timestamp}};
+    \draw[->, cGray] (0,-0.15) -- (5.45,-0.15) node[lbl, right] {offset};
+    \foreach \a/\b/\t in {0/4/batch 0, 4/8/batch 1, 8/12/batch 2}
+        \draw[decorate, decoration={brace, mirror, amplitude=4pt}, thick, cGray]
+            (\a*0.45+0.02,-0.3) -- (\b*0.45-0.07,-0.3)
+            node[midway, below=4pt, lbl] {\t\\100 dòng};
+    \node[blk=cSpark, anchor=west] (spark) at (7.0,0.25)
+        {\texttt{readStream}\\\footnotesize\texttt{maxOffsetsPerTrigger=100}\\\footnotesize trigger 5 giây};
+    \node[blk=cOut, right=of spark] (sink) {console /\\\texttt{foreachBatch}};
+    \draw[arr] (5.5,0.25) -- (spark);
+    \draw[arr] (spark) -- (sink);
+\end{tikzpicture}
+\caption{Mô hình micro-batch: mỗi trigger lấy 100 offset kế tiếp của topic, nên các batch nối tiếp nhau theo thời gian.}
+\end{figure}
+
 \section{Exercise 1: Chuẩn bị dữ liệu}
 
 \begin{itemize}
@@ -44,32 +121,34 @@ partition; cách tạo topic trong phần phụ lục của Lab 1 cũng dùng 1 
 \end{itemize}
 
 \begin{lstlisting}[language=Python, caption={Đọc stream và ép kiểu theo schema.}]
-SCHEMAS = {
-    "ratings": {"userId": "INT", "movieId": "INT", "rating": "DOUBLE", "timestamp": "BIGINT"},
-    "movies":  {"movieId": "INT", "title": "STRING", "genres": "STRING"},
-    "tags":    {"userId": "INT", "movieId": "INT", "tag": "STRING", "timestamp": "BIGINT"},
-}
-
 def decode(raw, name):
-    cols = SCHEMAS[name]
-    json_schema = ", ".join(f"`{c}` STRING" for c in cols)
+    columns = SCHEMAS[name]
+    json_schema = ", ".join(f"`{c}` STRING" for c in columns)
+    keys = [c for c in columns if c not in TEXT_COLUMNS]      # userId, movieId, rating, ...
     return (raw.select(F.from_json(F.col("value").cast("string"), json_schema).alias("d"))
                .select([F.expr(f"try_cast(trim(d.`{c}`) AS {t})").alias(c)
-                        for c, t in cols.items()])
-               .dropna(subset=[c for c in cols if c not in ("title", "genres", "tag")]))
+                        for c, t in columns.items()])
+               .dropna(subset=keys))
 
-def read_stream(name):
-    raw = (spark.readStream.format("kafka")
-           .option("kafka.bootstrap.servers", BOOTSTRAP)
-           .option("subscribe", f"Lab1_{name}")
-           .option("startingOffsets", "earliest")
-           .option("maxOffsetsPerTrigger", 100)
+def kafka_reader(reader, name):            # dung chung cho spark.read va spark.readStream
+    return (reader.format("kafka")
+            .option("kafka.bootstrap.servers", BOOTSTRAP)
+            .option("subscribe", TOPIC_PREFIX + name)
+            .option("startingOffsets", "earliest"))
+
+def read_stream(spark, name):
+    raw = (kafka_reader(spark.readStream, name)
+           .option("maxOffsetsPerTrigger", ROWS_PER_TRIGGER)  # 100
            .load())
     return decode(raw, name)
 
-movies  = decode(spark.read.format("kafka")...load(), "movies")
-ratings = read_stream("ratings").withColumn("eventTime", F.timestamp_seconds("timestamp"))
-tags    = read_stream("tags").withColumn("tagTime", F.timestamp_seconds("timestamp"))
+def load_sources(spark):
+    movies = decode(kafka_reader(spark.read, "movies").load(), "movies").cache()
+    ratings = (read_stream(spark, "ratings")
+               .withColumn("eventTime", F.timestamp_seconds("timestamp")))
+    tags = (read_stream(spark, "tags")
+            .withColumn("tagTime", F.timestamp_seconds("timestamp")))
+    return Sources(movies, ratings, tags)
 \end{lstlisting}
 
 Để kiểm chứng, nhóm dùng \texttt{foreachBatch} in số dòng và khoảng thời gian của từng
@@ -97,17 +176,42 @@ Join stream \texttt{ratings} với bảng tĩnh \texttt{movies} theo \texttt{mov
 đếm số lượt đánh giá và điểm trung bình theo thể loại. Kết quả ghi ra console ở chế độ
 \texttt{complete} mỗi 5 giây.
 
-\begin{lstlisting}[language=Python, caption={Static-stream join và gom theo thể loại.}]
-hot_genres = (ratings.join(movies, "movieId")
-              .withColumn("genre", F.explode(F.split("genres", r"\|")))
-              .groupBy("genre")
-              .agg(F.count("*").alias("n_ratings"),
-                   F.round(F.avg("rating"), 3).alias("avg_rating"))
-              .orderBy(F.desc("n_ratings"), "genre"))
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=3mm and 6mm, every node/.style={font=\footnotesize}]
+    \node[blk=cKafka, align=left] (r) {\texttt{userId=1, movieId=1,}\\\texttt{rating=4.0}};
+    \node[lbl, above=1mm of r] {1 dòng stream \texttt{ratings}};
+    \node[blk=cGray, align=left, below=6mm of r] (m) {\texttt{movieId=1,}\\\texttt{title=Toy Story (1995),}\\\texttt{genres=Adventure|...}};
+    \node[lbl, below=1mm of m] {bảng tĩnh \texttt{movies}};
+    \coordinate (mid) at ($(r)!0.5!(m)$);
+    \node[blk=cSpark, anchor=west, xshift=8mm] (j) at (mid -| m.east) {join\\\texttt{movieId}};
+    \node[blk=cData, right=of j, align=left] (e) {
+        \texttt{Adventure, 4.0}\\\texttt{Animation, 4.0}\\\texttt{Children, 4.0}\\\texttt{Comedy, 4.0}\\\texttt{Fantasy, 4.0}};
+    \node[lbl, above=1mm of e] {\texttt{split} + \texttt{explode}};
+    \node[blk=cOut, right=of e] (g) {\texttt{groupBy(genre)}\\count, avg};
+    \draw[arr] (r.east) -| (j.north); \draw[arr] (m.east) -- (m.east -| j.west);
+    \draw[arr] (j) -- (e); \draw[arr] (e) -- (g);
+\end{tikzpicture}
+\caption{Một lượt đánh giá Toy Story sau khi join và \texttt{explode} trở thành 5 dòng, mỗi
+thể loại một dòng; vì vậy tổng \texttt{n\_ratings} của các thể loại lớn hơn số lượt đánh giá.}
+\end{figure}
 
-query = (hot_genres.writeStream.outputMode("complete")
-         .trigger(processingTime="5 seconds")
-         .format("console").option("truncate", "false").start())
+\begin{lstlisting}[language=Python, caption={Static-stream join và gom theo thể loại.}]
+def ex2(src):
+    hot_genres = (src.ratings.join(src.movies, "movieId")
+                  .withColumn("genre", F.explode(F.split("genres", r"\|")))
+                  .groupBy("genre")
+                  .agg(F.count("*").alias("n_ratings"),
+                       F.round(F.avg("rating"), 3).alias("avg_rating"))
+                  .orderBy(F.desc("n_ratings"), "genre"))
+    run_for_a_while(console_query(hot_genres, "ex2_hot_genres", "complete"))
+
+def console_query(df, name, mode):
+    return (df.writeStream.queryName(name)
+            .outputMode(mode)
+            .trigger(processingTime=TRIGGER)          # "5 seconds"
+            .format("console").option("truncate", "false").option("numRows", 10)
+            .start())
 \end{lstlisting}
 
 \begin{table}[H]
@@ -129,6 +233,25 @@ Animation & 6  & 4.500 & Fantasy   & 49  & 3.755 \\ \hline
 \end{tabular}
 \caption{10 thể loại có nhiều lượt đánh giá nhất sau batch đầu và batch cuối.}
 \end{table}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.75\textwidth, height=6cm, xlabel={Batch}, ylabel={n\_ratings luỹ kế},
+             xtick={0,...,5}, ymin=0, axis x line*=bottom, axis y line*=left, grid=major,
+             grid style={black!10}, legend pos=north west, legend style={font=\footnotesize},
+             every axis plot/.append style={thick, mark size=1.8pt}]
+    \addplot[cData, mark=*]        coordinates {(0,52) (1,103) (2,145) (3,182) (4,230) (5,270)};
+    \addplot[cSpark, mark=square*] coordinates {(0,37) (1,77) (2,114) (3,155) (4,195) (5,224)};
+    \addplot[cKafka, mark=triangle*] coordinates {(0,23) (1,52) (2,83) (3,120) (4,142) (5,173)};
+    \addplot[cPurple, mark=diamond*] coordinates {(0,22) (1,55) (2,91) (3,125) (4,139) (5,169)};
+    \addplot[cOut, mark=pentagon*] coordinates {(0,33) (1,55) (2,75) (3,92) (4,113) (5,128)};
+    \legend{Drama, Comedy, Action, Thriller, Romance}
+\end{axis}
+\end{tikzpicture}
+\caption{Số lượt đánh giá luỹ kế của 5 thể loại dẫn đầu qua các batch (chế độ \texttt{complete}).
+Romance tăng chậm hơn và bị Action, Thriller vượt qua.}
+\end{figure}
 
 \textbf{Nhận xét:}
 \begin{itemize}
@@ -157,24 +280,55 @@ Animation & 6  & 4.500 & Fantasy   & 49  & 3.755 \\ \hline
           mỗi cửa sổ.
 \end{itemize}
 
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=4.0mm, y=1cm]
+    % trục thời gian sự kiện
+    \draw[->, thick, cGray] (0,0) -- (31,0) node[right, lbl] {eventTime\\(phút)};
+    \foreach \t in {0,5,...,30} {
+        \draw[cGray] (\t,0.08) -- (\t,-0.08) node[below, lbl] {\t};
+    }
+    % cửa sổ tumbling 5 phút
+    \foreach \a in {0,5,...,25} {
+        \pgfmathsetmacro{\c}{\a<10 ? 6 : 14}
+        \draw[fill=cData!\c, draw=cData!60] (\a+0.1,0.25) rectangle (\a+4.9,1.25);
+    }
+    \node[lbl, text=cData!80!black] at (2.5,1.5) {cửa sổ 5 phút};
+    % sự kiện
+    \foreach \t/\h in {11/0.55, 12.5/0.9, 16/0.6, 18/0.95, 21/0.7, 23.5/0.5, 24/1.0, 27/0.75}
+        \fill[cSpark] (\t,\h) circle (0.11);
+    \fill[cKafka] (6.5,0.75) circle (0.11);
+    \draw[cKafka, thick] (6.2,0.45) -- (6.8,1.05) (6.2,1.05) -- (6.8,0.45);
+    \node[lbl, text=cKafka, align=left, anchor=west] at (-0.5,-1.05) {sự kiện đến muộn, cũ hơn watermark: bị bỏ qua};
+    \draw[cKafka!70, ->] (3.0,-0.8) -- (6.2,0.4);
+    % max event time và watermark
+    \draw[cOut!80!black, thick] (27,-0.15) -- (27,1.9) node[above, lbl, text=cOut!80!black] {max eventTime};
+    \draw[cKafka, thick, dashed] (17,-0.15) -- (17,1.9) node[above, lbl, text=cKafka] {watermark};
+    \draw[<->, cGray] (17,1.6) -- node[fill=white, inner sep=1pt, lbl] {10 phút} (27,1.6);
+\end{tikzpicture}
+\caption{Cửa sổ tumbling 5 phút và watermark 10 phút. Watermark luôn trễ hơn thời gian sự kiện
+lớn nhất đã thấy 10 phút; sự kiện cũ hơn watermark bị coi là quá muộn.}
+\end{figure}
+
 \begin{lstlisting}[language=Python, caption={Đếm theo cửa sổ và xếp hạng top 3.}]
-counts = (ratings.withWatermark("eventTime", "10 minutes")
-          .groupBy(F.window("eventTime", "5 minutes"), "movieId")
+counts = (src.ratings.withWatermark("eventTime", WATERMARK)    # "10 minutes"
+          .groupBy(F.window("eventTime", WINDOW), "movieId")   # "5 minutes"
           .agg(F.count("*").alias("cnt")))
 
-rank_window = Window.partitionBy("window").orderBy(F.desc("cnt"), F.asc("movieId"))
+rank_in_window = Window.partitionBy("window").orderBy(F.desc("cnt"), F.asc("movieId"))
 
-def top3(df, batch_id):
-    (df.withColumn("rank", F.dense_rank().over(rank_window))
-       .filter("rank <= 3")
-       .join(movies.select("movieId", "title"), "movieId", "left")
-       .select("window", "movieId", "title", "cnt", "rank")
-       .orderBy(F.desc("window.start"), "rank")
-       .show(12, truncate=False))
+def show_top_per_window(df, batch_id):    # df la bang ket qua tinh, nen dung duoc dense_rank
+    ranked = (df.withColumn("rank", F.dense_rank().over(rank_in_window))
+                .filter(F.col("rank") <= TOP_PER_WINDOW)       # 3
+                .join(titles, "movieId", "left")
+                .select("window", "movieId", "title", "cnt", "rank"))
+    ranked.orderBy(F.desc("window.start"), "rank").show(12, truncate=False)
 
-query = (counts.writeStream.outputMode("complete")
-         .trigger(processingTime="5 seconds")
-         .foreachBatch(top3).start())
+query = (counts.writeStream.queryName("ex3_trending")
+         .outputMode("complete")
+         .trigger(processingTime=TRIGGER)
+         .foreachBatch(show_top_per_window)
+         .start())
 \end{lstlisting}
 
 Kế hoạch thực thi xác nhận watermark nằm trước bước gom cửa sổ (trích):
@@ -205,6 +359,19 @@ HashAggregate(keys=[window-T600000ms, movieId], functions=[count(1)])
 \caption{Batch 4: ba cửa sổ mới nhất trong 30 cửa sổ đã có, mỗi cửa sổ tối đa 3 phim.}
 \end{table}
 
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[ybar, width=0.55\textwidth, height=4.6cm, bar width=16pt, ymin=0, ymax=35,
+             xtick=data, xlabel={Batch}, ylabel={Số cửa sổ},
+             axis x line*=bottom, axis y line*=left, enlarge x limits=0.15,
+             nodes near coords, every node near coord/.append style={font=\footnotesize}]
+    \addplot[fill=cData!65, draw=cData!80!black] coordinates {(0,4) (1,6) (2,18) (3,24) (4,30)};
+\end{axis}
+\end{tikzpicture}
+\caption{Số cửa sổ 5 phút có trong bảng kết quả sau mỗi batch.}
+\end{figure}
+
 \textbf{Nhận xét:}
 \begin{itemize}
     \item Số cửa sổ tăng dần qua các batch (4, 6, 18, 24, 30) và mỗi cửa sổ có tối đa 3 dòng,
@@ -229,18 +396,36 @@ HashAggregate(keys=[window-T600000ms, movieId], functions=[count(1)])
           nhóm. Mỗi dòng kết quả là một cặp (lượt đánh giá, tag) của cùng một phim.
 \end{itemize}
 
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=4mm and 7mm]
+    \node[blk=cKafka, minimum width=24mm] (r) {\texttt{Lab1\_ratings}\\\footnotesize stream};
+    \node[blk=cKafka, minimum width=24mm, below=9mm of r] (t) {\texttt{Lab1\_tags}\\\footnotesize stream};
+    \node[blk=cPurple, right=of r] (wr) {watermark\\\footnotesize 10 phút};
+    \node[blk=cPurple, right=of t] (wt) {watermark\\\footnotesize 10 phút};
+    \node[blk=cGray, right=of wr] (sr) {state\\\footnotesize ratings đã thấy};
+    \node[blk=cGray, right=of wt] (st) {state\\\footnotesize tags đã thấy};
+    \node[blk=cSpark, anchor=west, minimum height=16mm] (j) at ($(sr.east)!0.5!(st.east)+(10mm,0)$)
+        {\footnotesize\texttt{StreamingSymmetric}\\\footnotesize\texttt{HashJoin}\\\footnotesize theo \texttt{movieId}};
+    \node[blk=cOut, right=of j] (o) {cặp\\(rating, tag)\\\footnotesize\texttt{append}};
+    \draw[arr] (r) -- (wr); \draw[arr] (wr) -- (sr); \draw[arr] (sr) -- (j);
+    \draw[arr] (t) -- (wt); \draw[arr] (wt) -- (st); \draw[arr] (st) -- (j);
+    \draw[arr] (j) -- (o);
+\end{tikzpicture}
+\caption{Stream-stream join: mỗi bên lưu các bản ghi đã thấy vào state. Bản ghi mới của bên này
+được ghép với toàn bộ state của bên kia có cùng \texttt{movieId}.}
+\end{figure}
+
 \begin{lstlisting}[language=Python, caption={Stream-stream join.}]
-r = (ratings.withWatermark("eventTime", "10 minutes")
-     .select("movieId", "userId", "rating", F.col("eventTime").alias("ratingTime")))
-t = (tags.withWatermark("tagTime", "10 minutes")
-     .select(F.col("movieId").alias("tagMovieId"), "tag", "tagTime"))
+rated = (src.ratings.withWatermark("eventTime", WATERMARK)
+         .select("movieId", "userId", "rating", F.col("eventTime").alias("ratingTime")))
+tagged = (src.tags.withWatermark("tagTime", WATERMARK)
+          .select(F.col("movieId").alias("tagMovieId"), "tag", "tagTime"))
 
-pairs = (r.join(t, r.movieId == t.tagMovieId, "inner")
-          .select("movieId", "tag", "rating", "ratingTime", "tagTime"))
+pairs = (rated.join(tagged, rated.movieId == tagged.tagMovieId, "inner")
+         .select("movieId", "tag", "rating", "ratingTime", "tagTime"))
 
-query = (pairs.writeStream.outputMode("append")
-         .trigger(processingTime="5 seconds")
-         .format("console").option("truncate", "false").start())
+run_for_a_while(console_query(pairs, "ex4_rating_tag", "append"))
 \end{lstlisting}
 
 Kế hoạch thực thi có \texttt{EventTimeWatermark} trên cả hai nhánh, và phép join
@@ -288,5 +473,44 @@ StreamingSymmetricHashJoin [movieId], [tagMovieId], Inner, ...
           nhiên trên bộ dữ liệu này, tags bắt đầu từ 2006 còn ratings đầu stream ở 1996,
           nên điều kiện đó sẽ gần như không cho cặp nào trong thời gian chạy demo.
 \end{itemize}
+
+\appendix
+\section{Mã nguồn và cách chạy}
+
+\subsection{Cấu trúc mã nguồn}
+Ba stream/bảng nguồn được tạo một lần trong \texttt{load\_sources} và gom vào một
+\texttt{dataclass} \texttt{Sources}. Mỗi bài tập là một hàm nhận \texttt{Sources}; hàm
+\texttt{main} chọn bài cần chạy qua từ điển \texttt{EXERCISES}. Các tham số của đề (100 bản
+ghi/trigger, trigger 5 giây, watermark 10 phút, cửa sổ 5 phút, top 3) là hằng số có tên ở
+đầu file.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{|p{4.4cm}|p{9.2cm}|}
+\hline
+\textbf{Hàm} & \textbf{Nhiệm vụ} \\ \hline
+\texttt{decode} & Giải mã cột \texttt{value} theo schema, bỏ dòng thiếu khoá. \\ \hline
+\texttt{kafka\_reader}, \texttt{read\_stream} & Cấu hình nguồn Kafka; stream giới hạn 100 bản ghi mỗi trigger. \\ \hline
+\texttt{load\_sources} & Tạo bảng tĩnh \texttt{movies} và hai stream \texttt{ratings}, \texttt{tags}. \\ \hline
+\texttt{console\_query} & Tạo streaming query ghi ra console với chế độ xuất cho trước. \\ \hline
+\texttt{run\_for\_a\_while} & Chạy query \texttt{RUN\_SECONDS} giây rồi dừng, in watermark và số dòng bị loại. \\ \hline
+\texttt{ex1} -- \texttt{ex4} & Bốn bài tập của đề. \\ \hline
+\end{tabular}
+\caption{Các hàm chính trong \texttt{lab02.py}.}
+\end{table}
+
+\subsection{Cách chạy}
+Lab 2 dùng lại cụm Kafka của Lab 1. Các topic \texttt{Lab1\_*} được tạo bằng
+\texttt{push\_to\_kafka.py} của Lab 1 với 1 partition và sắp theo thời gian.
+
+\begin{lstlisting}[language=bash]
+# Trong thu muc lab1: tao cac topic Lab1_* (1 partition, sap theo timestamp)
+docker compose run --rm -e TOPIC_PREFIX=Lab1_ -e ORDER_BY_TIME=1 -e NUM_PARTITIONS=1 \
+    spark python3 push_to_kafka.py
+# Trong thu muc lab2: chay tung bai hoac ca 4 bai
+docker compose run --rm spark python3 -u lab02.py all > lab02_output.txt
+docker compose run --rm spark python3 -u lab02.py ex3
+\end{lstlisting}
 
 \end{document}

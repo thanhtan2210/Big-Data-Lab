@@ -8,6 +8,50 @@
 \makecover{Lab 4 Assignment}{Spark ML}
 \newpage
 
+\section{Tổng quan}
+
+Lab 4 dùng thư viện \textbf{Spark ML} (\texttt{pyspark.ml}) để xây ba loại mô hình học máy
+trên dữ liệu MovieLens:
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{|l|l|l|l|}
+\hline
+\textbf{Bài} & \textbf{Loại bài toán} & \textbf{Mô hình} & \textbf{Thước đo} \\ \hline
+Exercise 1 & Phân loại nhị phân (có giám sát) & \texttt{LogisticRegression} & AUC \\ \hline
+Exercise 2 & Gom cụm (không giám sát) & \texttt{KMeans} & Silhouette \\ \hline
+Exercise 3 & Gợi ý (lọc cộng tác) & \texttt{ALS} & RMSE \\ \hline
+Exercise 4 & Tinh chỉnh siêu tham số & \texttt{CrossValidator} + ALS & RMSE \\ \hline
+\end{tabular}
+\caption{Bốn bài tập của Lab 4.}
+\end{table}
+
+Spark ML xây mô hình từ hai loại thành phần:
+\begin{itemize}
+    \item \textbf{Transformer}: biến một DataFrame thành DataFrame khác, ví dụ
+          \texttt{VectorAssembler} ghép nhiều cột thành một vector, hoặc một mô hình đã huấn
+          luyện thêm cột dự đoán.
+    \item \textbf{Estimator}: học từ dữ liệu qua \texttt{fit()} và trả về một Transformer, ví
+          dụ \texttt{StringIndexer} học bảng ánh xạ id $\rightarrow$ chỉ số,
+          \texttt{LogisticRegression} học trọng số.
+\end{itemize}
+Một \textbf{Pipeline} nối các thành phần này thành một chuỗi; gọi \texttt{fit()} một lần là
+huấn luyện cả chuỗi. Cách này đảm bảo dữ liệu kiểm tra được biến đổi \emph{đúng như} dữ
+liệu huấn luyện.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=1cm, y=1cm]
+    \draw[fill=cData!25, draw=cData!70!black] (0,0) rectangle (9.6,0.7);
+    \draw[fill=cKafka!25, draw=cKafka!70!black] (9.6,0) rectangle (12,0.7);
+    \node[font=\footnotesize] at (4.8,0.35) {tập huấn luyện 80\% (\texttt{fit})};
+    \node[font=\footnotesize] at (10.8,0.35) {kiểm tra 20\%};
+    \node[lbl, anchor=west] at (0,1.0) {\texttt{randomSplit([0.8, 0.2], seed=42)}: mọi bài dùng cùng seed nên kết quả lặp lại được};
+\end{tikzpicture}
+\caption{Chia dữ liệu: mô hình chỉ được học trên 80\% dữ liệu và được chấm điểm trên 20\% chưa từng thấy.}
+\end{figure}
+
 \section{Exercise 0: Môi trường và dữ liệu}
 
 \begin{itemize}
@@ -25,9 +69,9 @@
 \end{itemize}
 
 \begin{lstlisting}[language=Python, caption={Đọc topic và giải mã theo schema.}]
-def load(topic):
-    cols = SCHEMAS[topic]
-    json_schema = ", ".join(f"`{c}` STRING" for c in cols)
+def load(spark, topic):
+    columns = SCHEMAS[topic]
+    json_schema = ", ".join(f"`{c}` STRING" for c in columns)
     raw = (spark.read.format("kafka")
            .option("kafka.bootstrap.servers", BOOTSTRAP)
            .option("subscribe", topic)
@@ -35,12 +79,12 @@ def load(topic):
            .load())
     return (raw.select(F.from_json(F.col("value").cast("string"), json_schema).alias("d"))
                .select([F.expr(f"try_cast(trim(d.`{c}`) AS {t})").alias(c)
-                        for c, t in cols.items()])
+                        for c, t in columns.items()])
                .dropna(subset=KEYS[topic])
                .dropDuplicates(KEYS[topic]))
 
-ratings = load("ratings").filter(F.col("rating").between(0.5, 5.0))
-movies = load("movies").withColumn("genre_list", F.split("genres", r"\|"))
+ratings = load(spark, "ratings").filter(F.col("rating").between(0.5, 5.0))
+movies = load(spark, "movies").withColumn("genre_list", F.split("genres", r"\|"))
 \end{lstlisting}
 
 \section{Exercise 1: User có thích phim không?}
@@ -58,25 +102,76 @@ movies = load("movies").withColumn("genre_list", F.split("genres", r"\|"))
           (19\,950 dòng).
 \end{itemize}
 
-\begin{lstlisting}[language=Python, caption={Pipeline phân loại.}]
-data = (ratings.join(movies.select("movieId", "genre_list"), "movieId")
-        .withColumn("label", (F.col("rating") >= 4.0).cast("double")))
-train, test = data.randomSplit([0.8, 0.2], seed=42)
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=4mm and 4.5mm, every node/.style={font=\footnotesize}]
+    \node[blk=cGray, minimum width=17mm] (u) {\texttt{userId}};
+    \node[blk=cGray, minimum width=17mm, below=of u] (m) {\texttt{movieId}};
+    \node[blk=cGray, minimum width=17mm, below=of m] (g) {\texttt{genre\_list}};
+    \node[blk=cSpark, right=of u] (si1) {StringIndexer};
+    \node[blk=cSpark, right=of m] (si2) {StringIndexer};
+    \node[blk=cData, right=of si1] (oh1) {OneHotEncoder};
+    \node[blk=cData, right=of si2] (oh2) {OneHotEncoder};
+    \node[blk=cPurple, minimum width=24mm] (cv) at ($(g -| si2)!0.5!(g -| oh2)$) {CountVectorizer\\(binary)};
+    \node[blk=cOut, right=6mm of oh2, minimum height=34mm] (va) {Vector\\Assembler};
+    \node[blk=cKafka, right=of va] (lr) {Logistic\\Regression};
+    \node[blk=cGray, right=of lr] (p) {P(thích)};
+    \draw[arr] (u) -- (si1); \draw[arr] (si1) -- (oh1); \draw[arr] (oh1) -- (va.west |- oh1);
+    \draw[arr] (m) -- (si2); \draw[arr] (si2) -- (oh2); \draw[arr] (oh2) -- (va);
+    \draw[arr] (g) -- (cv);  \draw[arr] (cv) -- (va.west |- cv);
+    \draw[arr] (va) -- (lr); \draw[arr] (lr) -- (p);
+\end{tikzpicture}
+\caption{Pipeline phân loại: hai id được mã hoá one-hot, thể loại thành vector 0/1, rồi ghép
+lại làm đầu vào cho hồi quy logistic.}
+\end{figure}
 
-clf_pipeline = Pipeline(stages=[
-    StringIndexer(inputCols=["userId", "movieId"], outputCols=["user_idx", "movie_idx"],
-                  handleInvalid="keep"),
-    OneHotEncoder(inputCols=["user_idx", "movie_idx"], outputCols=["user_vec", "movie_vec"],
-                  handleInvalid="keep"),
-    CountVectorizer(inputCol="genre_list", outputCol="genre_vec", binary=True),
-    VectorAssembler(inputCols=["user_vec", "movie_vec", "genre_vec"], outputCol="features"),
-    LogisticRegression(featuresCol="features", labelCol="label", maxIter=50, regParam=0.01),
-])
-clf_model = clf_pipeline.fit(train)
-auc = BinaryClassificationEvaluator(labelCol="label").evaluate(clf_model.transform(test))
+\textbf{Ví dụ biến đổi đặc trưng.} Với lượt đánh giá (user 1, Toy Story), ba khối đặc
+trưng được ghép lại như sau (vector thưa, chỉ các vị trí khác 0 là 1):
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{|l|p{4.3cm}|p{6.6cm}|}
+\hline
+\textbf{Khối} & \textbf{Giá trị gốc} & \textbf{Vector} \\ \hline
+\texttt{user\_vec}  & \texttt{userId = 1}  & one-hot dài $\approx 610$: một số 1 ở vị trí của user 1 \\ \hline
+\texttt{movie\_vec} & \texttt{movieId = 1} & one-hot dài $\approx 9\,700$: một số 1 ở vị trí của Toy Story \\ \hline
+\texttt{genre\_vec} & Adventure, Animation, Children, Comedy, Fantasy & 20 chiều (20 thể loại), 5 số 1 ở 5 thể loại của phim \\ \hline
+\end{tabular}
+\caption{Ba khối đặc trưng của một dòng dữ liệu trước khi đưa vào \texttt{VectorAssembler}.}
+\end{table}
+
+Hồi quy logistic học một trọng số $w_j$ cho mỗi chiều và tính xác suất ``thích'':
+\[
+    P(\text{thích} \mid x) = \sigma(w^{T}x + b) = \frac{1}{1 + e^{-(w^{T}x + b)}} .
+\]
+Vì $x$ là one-hot, $w^{T}x$ thực chất là tổng của ba phần: \emph{độ dễ tính} của user,
+\emph{độ được yêu thích} của phim, và trọng số của các thể loại mà phim thuộc về.
+
+\begin{lstlisting}[language=Python, caption={Pipeline phân loại.}]
+def classification_pipeline():
+    return Pipeline(stages=[
+        StringIndexer(inputCols=["userId", "movieId"], outputCols=["user_idx", "movie_idx"],
+                      handleInvalid="keep"),
+        OneHotEncoder(inputCols=["user_idx", "movie_idx"], outputCols=["user_vec", "movie_vec"],
+                      handleInvalid="keep"),
+        CountVectorizer(inputCol="genre_list", outputCol="genre_vec", binary=True),
+        VectorAssembler(inputCols=["user_vec", "movie_vec", "genre_vec"], outputCol="features"),
+        LogisticRegression(featuresCol="features", labelCol="label", maxIter=50, regParam=0.01),
+    ])
+
+data = (ratings.join(movies.select("movieId", "genre_list"), "movieId")
+        .withColumn("label", (F.col("rating") >= LIKE_THRESHOLD).cast("double")))   # 4.0
+train, test = data.randomSplit(TRAIN_TEST_SPLIT, seed=SEED)                          # 80/20, 42
+model, seconds = timed(classification_pipeline().fit, train)
+auc = BinaryClassificationEvaluator(labelCol="label").evaluate(model.transform(test))
 \end{lstlisting}
 
 \textbf{Kết quả:} \textbf{AUC trên tập kiểm tra = 0.7749} (huấn luyện 68.7 giây).
+
+\textbf{AUC} (diện tích dưới đường ROC) là xác suất mô hình cho một lượt ``thích'' ngẫu nhiên
+xác suất cao hơn một lượt ``không thích'' ngẫu nhiên: 0.5 là đoán bừa, 1.0 là phân biệt hoàn
+hảo. AUC không phụ thuộc vào ngưỡng 0.5 dùng để chốt nhãn.
 
 \begin{table}[H]
 \centering
@@ -108,15 +203,50 @@ Mỗi phim được biểu diễn bằng vector 0/1 của các thể loại (\te
 \texttt{binary=True} trên \texttt{genre\_list}), rồi gom cụm bằng \texttt{KMeans} với
 $k = 5$ và $k = 10$. Chất lượng cụm được đo bằng silhouette (\texttt{ClusteringEvaluator}).
 
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[cell/.style={draw=black!30, minimum width=7.2mm, minimum height=5mm,
+                                 inner sep=0, font=\scriptsize}]
+    \foreach \g/\i in {Action/0, Advent./1, Anim./2, Child./3, Comedy/4, Crime/5, Drama/6, Fantasy/7, Horror/8, Romance/9, Sci-Fi/10, \ldots/11}
+        \node[font=\tiny, rotate=40, anchor=south west] at (\i*0.72-0.15, 0.3) {\g};
+    \foreach \name/\y/\bits in {Toy Story/0/{0,1,1,1,1,0,0,1,0,0,0,0},
+                                Heat/-0.5/{1,0,0,0,0,1,0,0,0,0,0,0},
+                                Jumanji/-1.0/{0,1,0,1,0,0,0,1,0,0,0,0}} {
+        \node[anchor=east, font=\footnotesize] at (-0.5,\y) {\name};
+        \foreach \b [count=\i from 0] in \bits {
+            \ifnum\b=1
+                \node[cell, fill=cPurple!45] at (\i*0.72,\y) {1};
+            \else
+                \node[cell, text=black!30] at (\i*0.72,\y) {0};
+            \fi
+        }
+    }
+\end{tikzpicture}
+\caption{Vector thể loại 0/1 của ba phim (một phần trong 20 chiều). Toy Story và Jumanji có
+nhiều chiều chung nên gần nhau, Heat nằm xa cả hai.}
+\end{figure}
+
+\textbf{Silhouette} của một điểm $i$ so sánh khoảng cách trung bình tới các điểm cùng cụm
+$a(i)$ với khoảng cách trung bình tới cụm gần nhất khác $b(i)$:
+\[
+    s(i) = \frac{b(i) - a(i)}{\max\{a(i),\, b(i)\}} \in [-1, 1].
+\]
+$s(i)$ gần 1 nghĩa là điểm nằm gọn trong cụm của mình, gần 0 nghĩa là nằm ở ranh giới giữa
+hai cụm. Silhouette của cả mô hình là trung bình của mọi điểm.
+
 \begin{lstlisting}[language=Python, caption={KMeans trên vector thể loại.}]
-genre_features = (CountVectorizer(inputCol="genre_list", outputCol="features", binary=True)
-                  .fit(movies).transform(movies))
+features = (CountVectorizer(inputCol="genre_list", outputCol="features", binary=True)
+            .fit(movies).transform(movies))
 evaluator = ClusteringEvaluator(featuresCol="features", predictionCol="cluster")
 
-for k in (5, 10):
-    model = KMeans(featuresCol="features", predictionCol="cluster", k=k, seed=42) \
-            .fit(genre_features)
-    print(k, evaluator.evaluate(model.transform(genre_features)))
+results = {}   # k -> (silhouette, DataFrame da gan cum)
+for k in K_VALUES:                                     # (5, 10)
+    model = KMeans(featuresCol="features", predictionCol="cluster", k=k, seed=SEED)
+    clustered = model.fit(features).transform(features)
+    results[k] = (evaluator.evaluate(clustered), clustered)
+
+best_k = max(results, key=lambda k: results[k][0])
+describe_clusters(results[best_k][1], ratings).show(truncate=False)
 \end{lstlisting}
 
 \begin{table}[H]
@@ -154,6 +284,23 @@ xuất hiện nhiều nhất và ba phim tiêu biểu (ba phim có nhiều lư�
 \caption{Các cụm phim với $k = 10$.}
 \end{table}
 
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[hbar, width=0.58\textwidth, height=7.4cm, xmin=0, xmax=3800, bar width=8pt,
+             xlabel={Số phim}, ytick={0,...,9}, scaled x ticks=false,
+             yticklabels={8 Drama / Comedy / Romance, 3 Comedy / Romance / Crime,
+                          7 Action / Adventure / Sci-Fi, 1 Thriller / Horror / Mystery,
+                          0 Documentary / Sci-Fi / Romance, 5 Crime / Thriller / Drama,
+                          4 Horror / Comedy / Sci-Fi, 2 Action / Drama / Adventure,
+                          6 Adventure / Children / Fantasy, 9 Animation / Children / Comedy}]
+    \addplot[fill=cPurple!55, draw=cPurple!80!black] coordinates {
+        (3314,0) (1925,1) (853,2) (817,3) (613,4) (589,5) (489,6) (430,7) (425,8) (287,9)};
+\end{axis}
+\end{tikzpicture}
+\caption{Kích thước 10 cụm phim, sắp giảm dần (số đầu nhãn là mã cụm, sau đó là ba thể loại chính).}
+\end{figure}
+
 \textbf{Nhận xét:}
 \begin{itemize}
     \item Phần lớn các cụm dễ đặt tên: hoạt hình gia đình (cụm 9), hành động khoa học viễn
@@ -178,21 +325,67 @@ xuất hiện nhiều nhất và ba phim tiêu biểu (ba phim có nhiều lư�
           \texttt{movies} để lấy tên phim.
 \end{itemize}
 
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[cell/.style={minimum size=4.2mm, inner sep=0, font=\scriptsize}]
+    % ma trận rating thưa 6x8
+    \def\R{{4,0,0,5,0,0,3,0},{0,3,0,0,0,4,0,0},{5,0,0,4,0,0,0,2},{0,0,1,0,0,0,5,0},{0,4,0,0,3,0,0,0},{2,0,0,0,0,5,0,4}}
+    \foreach \i in {0,...,5} \foreach \j in {0,...,7} {
+        \pgfmathsetmacro{\v}{{\R}[\i][\j]}
+        \pgfmathtruncatemacro{\vi}{\v}
+        \ifnum\vi>0
+            \node[cell, draw=cData!70!black, fill=cData!25] at (\j*0.42, -\i*0.42) {\vi};
+        \else
+            \node[cell, draw=black!20, fill=white, text=black!35] at (\j*0.42, -\i*0.42) {?};
+        \fi
+    }
+    \node[lbl, above] at (1.47,0.3) {$R$: 610 user $\times$ 9\,724 phim};
+    \node[lbl, below] at (1.47,-2.4) {(chỉ $\approx$1.7\% ô có giá trị)};
+    \node at (3.75,-1.05) {\Large $\approx$};
+    % U
+    \foreach \i in {0,...,5} \foreach \j in {0,1,2}
+        \node[cell, draw=cSpark!70!black, fill=cSpark!20] at (4.4+\j*0.42, -\i*0.42) {};
+    \node[lbl, above] at (4.82,0.3) {$U$: user $\times$ rank};
+    \node at (5.75,-1.05) {\Large $\times$};
+    % V^T
+    \foreach \i in {0,1,2} \foreach \j in {0,...,7}
+        \node[cell, draw=cOut!70!black, fill=cOut!20] at (6.3+\j*0.42, -0.42-\i*0.42) {};
+    \node[lbl, above] at (7.77,-0.1) {$V^{T}$: rank $\times$ phim};
+    \node[lbl, align=left, anchor=west] at (6.1,-1.85) {$\hat{r}_{u,m} = U_u \cdot V_m$\\ (rank $= 10$)};
+\end{tikzpicture}
+\caption{ALS phân rã ma trận rating thưa $R$ thành hai ma trận nhân tố ẩn $U$ và $V$. Ô ``?''
+được dự đoán bằng tích vô hướng của hai vector tương ứng.}
+\end{figure}
+
+ALS tìm $U$ và $V$ bằng cách cực tiểu sai số trên các ô đã biết, có thêm số hạng điều chuẩn:
+\[
+    \min_{U,V} \sum_{(u,m)\,\text{đã biết}} \left(r_{u,m} - U_u \cdot V_m\right)^2
+    \;+\; \lambda \left( \sum_u \lVert U_u \rVert^2 + \sum_m \lVert V_m \rVert^2 \right),
+    \qquad \lambda = \texttt{regParam}.
+\]
+Bài toán không lồi theo cả $U$ và $V$, nhưng nếu cố định $V$ thì tìm $U$ là bài toán bình
+phương tối thiểu có nghiệm đóng, và ngược lại. ALS (\emph{Alternating Least Squares}) luân
+phiên giải hai bài toán đó, và mỗi bước song song hoá được theo từng user hoặc từng phim.
+$\lambda$ lớn giữ vector nhỏ, giảm overfit; \texttt{rank} là số chiều của vector ẩn.
+
 \begin{lstlisting}[language=Python, caption={Huấn luyện ALS và gợi ý phim.}]
-train_r, test_r = ratings.select("userId", "movieId", "rating").randomSplit([0.8, 0.2], seed=42)
-rmse_eval = RegressionEvaluator(metricName="rmse", labelCol="rating", predictionCol="prediction")
+train, test = (ratings.select("userId", "movieId", "rating")
+               .randomSplit(TRAIN_TEST_SPLIT, seed=SEED))
+evaluator = RegressionEvaluator(metricName="rmse", labelCol="rating",
+                                predictionCol="prediction")
 
 als = ALS(userCol="userId", itemCol="movieId", ratingCol="rating", coldStartStrategy="drop",
-          rank=10, maxIter=10, regParam=0.1, seed=42, numUserBlocks=4, numItemBlocks=4)
-als_model = als.fit(train_r)
-rmse = rmse_eval.evaluate(als_model.transform(test_r))
+          rank=10, maxIter=10, regParam=0.1, seed=SEED, numUserBlocks=4, numItemBlocks=4)
+model, seconds = timed(als.fit, train)
+rmse = evaluator.evaluate(model.transform(test))
 
-users = spark.createDataFrame([(1,), (10,), (155,)], ["userId"])
-recs = (als_model.recommendForUserSubset(users, 5)
-        .select("userId", F.posexplode("recommendations").alias("pos", "rec"))
-        .select("userId", (F.col("pos") + 1).alias("rank"), "rec.movieId",
-                F.round("rec.rating", 3).alias("predicted"))
-        .join(movies.select("movieId", "title"), "movieId"))
+def show_recommendations(spark, model, movies, label):
+    users = spark.createDataFrame([(u,) for u in FOCUS_USERS], ["userId"])   # 1, 10, 155
+    recommendations = (model.recommendForUserSubset(users, TOP_RECOMMENDATIONS)
+                       .select("userId", F.posexplode("recommendations").alias("pos", "rec"))
+                       .select("userId", (F.col("pos") + 1).alias("rank"), "rec.movieId",
+                               F.round("rec.rating", 3).alias("predicted"))
+                       .join(movies.select("movieId", "title"), "movieId"))
 \end{lstlisting}
 
 \textbf{Kết quả:} \textbf{RMSE trên tập kiểm tra = 0.8802} (huấn luyện 36.7 giây).
@@ -246,15 +439,43 @@ $\in \{10, 20\}$ và \texttt{regParam} $\in \{0.05, 0.1, 0.2\}$, tức 6 bộ th
 bằng RMSE trung bình qua 3 fold trên tập huấn luyện. Mô hình tốt nhất sau đó được đánh giá
 trên \emph{cùng} tập kiểm tra của Exercise 3 để so sánh công bằng.
 
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=1cm, y=1cm, f/.style={draw=black!50, minimum height=5mm, inner sep=0, font=\scriptsize}]
+    \foreach \k in {1,2,3} {
+        \node[font=\footnotesize, anchor=east] at (-0.2, -\k*0.7) {Lần \k};
+        \foreach \j in {1,2,3} {
+            \pgfmathtruncatemacro{\isval}{\j==\k ? 1 : 0}
+            \ifnum\isval=1
+                \node[f, fill=cKafka!30, minimum width=26mm] at (\j*2.7-1.35, -\k*0.7) {đánh giá};
+            \else
+                \node[f, fill=cData!20, minimum width=26mm] at (\j*2.7-1.35, -\k*0.7) {huấn luyện};
+            \fi
+        }
+    }
+    \node[f, fill=black!8, minimum width=24mm, minimum height=26mm] at (9.6,-1.4) {};
+    \node[font=\footnotesize, align=center] at (9.6,-1.4) {tập kiểm tra\\(20\%)\\không dùng\\khi tinh chỉnh};
+    \draw[decorate, decoration={brace, amplitude=5pt}] (0,-0.2) -- node[above=5pt, lbl] {tập huấn luyện 80\% chia 3 fold} (8.1,-0.2);
+    \node[lbl, anchor=north west, text width=12cm] at (-1.2,-2.9)
+        {Với mỗi bộ trong 6 bộ tham số: huấn luyện 3 lần, mỗi lần chừa 1 fold để đánh giá
+         $\Rightarrow$ 18 lần huấn luyện. Bộ có RMSE trung bình nhỏ nhất được huấn luyện lại
+         trên toàn bộ 80\%.};
+\end{tikzpicture}
+\caption{Cross-validation 3 fold dùng trong Exercise 4.}
+\end{figure}
+
 \begin{lstlisting}[language=Python, caption={CrossValidator cho ALS.}]
 grid = (ParamGridBuilder()
         .addGrid(als.rank, [10, 20])
         .addGrid(als.regParam, [0.05, 0.1, 0.2])
         .build())
-cv = CrossValidator(estimator=als, estimatorParamMaps=grid, evaluator=rmse_eval,
-                    numFolds=3, seed=42, parallelism=2)
-cv_model = cv.fit(train_r)
-best_rmse = rmse_eval.evaluate(cv_model.bestModel.transform(test_r))
+cv = CrossValidator(estimator=als, estimatorParamMaps=grid, evaluator=base.evaluator,
+                    numFolds=3, seed=SEED, parallelism=2)
+cv_model, cv_seconds = timed(cv.fit, base.train)
+
+results = sorted(zip(grid, cv_model.avgMetrics), key=lambda pair: pair[1])   # RMSE tang dan
+best_params = results[0][0]
+best_rmse = base.evaluator.evaluate(cv_model.bestModel.transform(base.test))
 \end{lstlisting}
 
 \begin{table}[H]
@@ -271,6 +492,25 @@ best_rmse = rmse_eval.evaluate(cv_model.bestModel.transform(test_r))
 \end{tabular}
 \caption{Kết quả cross-validation, sắp theo RMSE tăng dần.}
 \end{table}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.62\textwidth, height=5.4cm, xlabel={\texttt{regParam}},
+             ylabel={RMSE trung bình 3 fold}, xtick={0.05,0.1,0.2}, xmode=log,
+             log ticks with fixed point, ymin=0.88, ymax=1.05,
+             yticklabel style={/pgf/number format/fixed, /pgf/number format/precision=2},
+             axis x line*=bottom, axis y line*=left, grid=major, grid style={black!8},
+             legend pos=north east, legend style={font=\footnotesize},
+             every axis plot/.append style={thick, mark size=2pt}]
+    \addplot[cData, mark=*]         coordinates {(0.05,1.0175) (0.1,0.9284) (0.2,0.9021)};
+    \addplot[cSpark, mark=square*]  coordinates {(0.05,1.0295) (0.1,0.9275) (0.2,0.9041)};
+    \legend{\texttt{rank = 10}, \texttt{rank = 20}}
+\end{axis}
+\end{tikzpicture}
+\caption{RMSE cross-validation theo \texttt{regParam}: hai đường gần như trùng nhau, nên
+\texttt{regParam} quyết định chất lượng còn \texttt{rank} ảnh hưởng rất ít.}
+\end{figure}
 
 \begin{table}[H]
 \centering
@@ -296,5 +536,37 @@ Sau (rank 10, regParam 0.2)   & 0.8783 & 659.6 giây \\ \hline
     \item \textbf{Có đáng không?} Không: RMSE chỉ giảm 0.002 (khoảng 0.2\%), trong khi thời gian
           huấn luyện tăng khoảng 18 lần (từ 37 giây lên 660 giây).
 \end{itemize}
+
+\appendix
+\section{Mã nguồn và cách chạy}
+
+\subsection{Cấu trúc mã nguồn}
+Mỗi bài tập là một hàm; \texttt{main} đọc dữ liệu một lần rồi gọi các bài được chọn.
+Exercise 3 trả về một \texttt{dataclass} \texttt{AlsResult} (mô hình ALS, tập huấn luyện/kiểm
+tra, RMSE, thời gian) để Exercise 4 dùng lại, tránh biến toàn cục. Hàm \texttt{timed} đo
+thời gian huấn luyện.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{|p{4.6cm}|p{9cm}|}
+\hline
+\textbf{Hàm} & \textbf{Nhiệm vụ} \\ \hline
+\texttt{load} & Đọc một topic, giải mã JSON, bỏ bản ghi thiếu khoá hoặc trùng. \\ \hline
+\texttt{classification\_pipeline} & Pipeline 5 bước của Exercise 1. \\ \hline
+\texttt{ex1\_classification} & Huấn luyện, tính AUC, dự đoán cho user 1, 10, 155. \\ \hline
+\texttt{ex2\_clustering}, \texttt{describe\_clusters} & KMeans với $k = 5, 10$; mô tả từng cụm. \\ \hline
+\texttt{ex3\_als}, \texttt{show\_recommendations} & Huấn luyện ALS, RMSE, top-5 phim gợi ý. \\ \hline
+\texttt{ex4\_tuning} & CrossValidator trên lưới 6 bộ tham số. \\ \hline
+\end{tabular}
+\caption{Các hàm chính trong \texttt{lab04.py}.}
+\end{table}
+
+\subsection{Cách chạy}
+\begin{lstlisting}[language=bash]
+# Trong thu muc lab4 (cum Kafka cua Lab 1 phai dang chay)
+docker compose run --rm spark python3 -u lab04.py > lab04_output.txt   # ca 4 bai
+docker compose run --rm spark python3 -u lab04.py ex1 ex2              # chon bai
+\end{lstlisting}
 
 \end{document}

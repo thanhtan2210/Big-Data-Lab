@@ -22,6 +22,34 @@
 \usepackage{epsfig}
 \usepackage{tikz}
 \usetikzlibrary{arrows,snakes,backgrounds}
+\usetikzlibrary{positioning,arrows.meta,shapes.geometric,fit,calc,decorations.pathreplacing}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+
+% Màu và style dùng chung cho sơ đồ / biểu đồ
+\definecolor{cKafka}{RGB}{214,69,65}
+\definecolor{cSpark}{RGB}{226,121,36}
+\definecolor{cData}{RGB}{52,101,164}
+\definecolor{cOut}{RGB}{56,142,60}
+\definecolor{cGray}{RGB}{110,110,110}
+\definecolor{cPurple}{RGB}{123,78,160}
+\tikzset{
+    blk/.style={draw=#1!75!black, fill=#1!12, rounded corners=3pt, align=center,
+                minimum height=10mm, inner sep=4pt, font=\small},
+    blk/.default=cData,
+    arr/.style={-{Stealth[length=2.6mm]}, thick, draw=black!70},
+    grp/.style={draw=#1!70!black, dashed, rounded corners=6pt, inner sep=7pt},
+    grp/.default=cGray,
+    lbl/.style={font=\footnotesize, text=black!70, align=center},
+}
+\pgfplotsset{
+    every axis/.append style={font=\small, tick label style={font=\footnotesize},
+                              label style={font=\small}},
+    hbar/.style={xbar, bar width=9pt, axis x line*=bottom, axis y line*=left,
+                 ytick=data, y dir=reverse, enlarge y limits=0.12,
+                 nodes near coords, nodes near coords align={horizontal},
+                 every node near coord/.append style={font=\footnotesize}},
+}
 \usepackage{hyperref}
 \hypersetup{urlcolor=blue,linkcolor=black,citecolor=black,colorlinks=true}
 %\usepackage{pstcol} 								% PSTricks with the standard color package

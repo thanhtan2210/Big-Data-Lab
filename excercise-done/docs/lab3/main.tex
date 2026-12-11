@@ -8,6 +8,30 @@
 \makecover{Lab 3 Assignment}{Spark GraphX \& GraphFrames}
 \newpage
 
+\section{Tổng quan}
+
+Lab 3 nhìn dữ liệu MovieLens dưới dạng \textbf{đồ thị}: người dùng và phim là các
+\emph{đỉnh}, mỗi lượt đánh giá là một \emph{cạnh có hướng} từ người dùng tới phim. Khi đã có
+đồ thị, nhiều câu hỏi trở thành các phép toán quen thuộc trên đồ thị:
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{|p{4.1cm}|p{4.8cm}|p{4.2cm}|}
+\hline
+\textbf{Câu hỏi} & \textbf{Phép toán trên đồ thị} & \textbf{API GraphFrames} \\ \hline
+Phim nào được nhiều người xem? & Bậc vào (in-degree) của đỉnh phim & \texttt{g.inDegrees} \\ \hline
+Phim nào ``quan trọng'' trong mạng? & PageRank & \texttt{g.pageRank(...)} \\ \hline
+Phim nào gây tranh cãi? & Tìm mẫu (motif) hai cạnh cùng trỏ vào một đỉnh & \texttt{g.find(...)} \\ \hline
+\end{tabular}
+\caption{Các câu hỏi của Lab 3 và phép toán đồ thị tương ứng.}
+\end{table}
+
+\textbf{GraphFrames} biểu diễn đồ thị bằng hai DataFrame: \texttt{vertices} (bắt buộc có
+cột \texttt{id}) và \texttt{edges} (bắt buộc có cột \texttt{src}, \texttt{dst}). Nhờ vậy mọi
+phép toán đồ thị đều có thể kết hợp với Spark SQL, ví dụ join kết quả PageRank với bảng
+phim để lấy tên.
+
 \section{Môi trường và dữ liệu}
 
 \begin{itemize}
@@ -34,17 +58,48 @@ và bản ghi trùng, giống Lab 1. Kết quả: 100\,836 ratings, 9\,742 movie
     \item Mỗi lượt đánh giá là một cạnh từ user tới movie, thuộc tính \texttt{rating}.
 \end{itemize}
 
-\begin{lstlisting}[language=Python, caption={Xây GraphFrame user -> movie.}]
-user_vertices = (ratings.select("userId").distinct()
-                 .select(F.concat(F.lit("u"), "userId").alias("id"),
-                         F.lit("user").alias("type")))
-movie_vertices = movies.select(F.concat(F.lit("m"), "movieId").alias("id"),
-                               F.lit("movie").alias("type"), "movieId", "title", "genres")
-vertices = user_vertices.unionByName(movie_vertices, allowMissingColumns=True)
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    user/.style={circle, draw=cData!80!black, fill=cData!15, minimum size=10mm, font=\small},
+    movie/.style={rectangle, rounded corners=3pt, draw=cSpark!80!black, fill=cSpark!12,
+                  minimum width=34mm, minimum height=7mm, font=\small},
+    rt/.style={font=\scriptsize, fill=white, inner sep=1pt},
+    e/.style={-{Stealth[length=2.2mm]}, draw=black!55}]
+    \node[user] (u1) at (0,2.2) {\texttt{u1}};
+    \node[user] (u2) at (0,0.6) {\texttt{u155}};
+    \node[user] (u3) at (0,-1.0) {\texttt{u10}};
+    \node[movie] (m1) at (6,2.6) {\texttt{m1} Toy Story};
+    \node[movie] (m2) at (6,1.4) {\texttt{m296} Pulp Fiction};
+    \node[movie] (m3) at (6,0.2) {\texttt{m318} Shawshank};
+    \node[movie] (m4) at (6,-1.0) {\texttt{m780} Independence Day};
+    \draw[e] (u1) -- node[rt, pos=0.55] {4.0} (m1);
+    \draw[e] (u1) -- node[rt, pos=0.55] {3.0} (m2);
+    \draw[e] (u2) -- node[rt, pos=0.3] {3.0} (m1);
+    \draw[e] (u2) -- node[rt, pos=0.55] {5.0} (m3);
+    \draw[e] (u3) -- node[rt, pos=0.55] {4.5} (m3);
+    \draw[e] (u3) -- node[rt, pos=0.55] {2.0} (m4);
+    \node[lbl, above=3mm of u1] {610 đỉnh user};
+    \node[lbl, above=3mm of m1] {9\,742 đỉnh movie};
+    \node[lbl] at (3,-1.9) {cạnh $=$ một lượt đánh giá, thuộc tính \texttt{rating}};
+\end{tikzpicture}
+\caption{Minh hoạ đồ thị hai phía user $\rightarrow$ movie. Số trên cạnh là điểm đánh giá
+(các cạnh chỉ mang tính minh hoạ).}
+\end{figure}
 
-edges = ratings.select(F.concat(F.lit("u"), "userId").alias("src"),
-                       F.concat(F.lit("m"), "movieId").alias("dst"), "rating")
-g = GraphFrame(vertices, edges)
+\begin{lstlisting}[language=Python, caption={Xây GraphFrame user -> movie.}]
+def build_graph(ratings, movies):
+    user_vertices = (ratings.select("userId").distinct()
+                     .select(F.concat(F.lit("u"), "userId").alias("id"),
+                             F.lit("user").alias("type")))
+    movie_vertices = movies.select(F.concat(F.lit("m"), "movieId").alias("id"),
+                                   F.lit("movie").alias("type"), "movieId", "title", "genres")
+    vertices = user_vertices.unionByName(movie_vertices, allowMissingColumns=True)
+
+    edges = ratings.select(F.concat(F.lit("u"), "userId").alias("src"),
+                           F.concat(F.lit("m"), "movieId").alias("dst"),
+                           "rating")
+    return GraphFrame(vertices, edges), movie_vertices
 \end{lstlisting}
 
 Đồ thị có 10\,352 đỉnh (610 user và 9\,742 phim) và 100\,836 cạnh.
@@ -58,17 +113,40 @@ g = GraphFrame(vertices, edges)
     \item \textbf{Weighted in-degree} là tổng trọng số (\texttt{rating}) của các cạnh trỏ vào.
 \end{itemize}
 
-\begin{lstlisting}[language=Python, caption={In-degree và weighted in-degree.}]
-weighted = g.edges.groupBy("dst").agg(F.sum("rating").alias("weighted_in_degree"),
-                                      F.countDistinct("src").alias("distinct_raters"))
-movie_stats = (g.inDegrees.withColumnRenamed("id", "dst")
-               .join(weighted, "dst")
-               .join(movie_vertices.withColumnRenamed("id", "dst"), "dst")
-               .withColumn("avg_rating", F.col("weighted_in_degree") / F.col("inDegree")))
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    user/.style={circle, draw=cData!80!black, fill=cData!15, minimum size=8mm, font=\footnotesize},
+    movie/.style={rectangle, rounded corners=3pt, draw=cSpark!80!black, fill=cSpark!12,
+                  minimum width=16mm, minimum height=8mm, font=\small},
+    e/.style={-{Stealth[length=2.2mm]}, draw=black!60}]
+    \node[movie] (m) at (0,0) {\texttt{m42}};
+    \foreach \u/\ang/\r in {u1/150/4.0, u2/180/5.0, u3/210/3.0} {
+        \node[user] (\u) at (\ang:2.6) {\texttt{\u}};
+        \draw[e] (\u) -- node[fill=white, inner sep=1pt, font=\scriptsize] {\r} (m);
+    }
+    \node[blk=cGray, anchor=west, align=left, font=\footnotesize] at (1.6,0) {
+        in-degree $= 3$ (số cạnh trỏ vào)\\
+        weighted in-degree $= 4.0 + 5.0 + 3.0 = 12.0$\\
+        điểm trung bình $= 12.0 / 3 = 4.0$};
+\end{tikzpicture}
+\caption{Ví dụ in-degree và weighted in-degree của một đỉnh phim (dữ liệu minh hoạ).}
+\end{figure}
 
-top_in = movie_stats.orderBy(F.desc("inDegree"), F.desc("weighted_in_degree"), "movieId").limit(20)
-top_weighted = movie_stats.orderBy(F.desc("weighted_in_degree"), F.desc("inDegree"),
-                                   "movieId").limit(20)
+\begin{lstlisting}[language=Python, caption={In-degree và weighted in-degree.}]
+def movie_degrees(graph, movie_vertices):
+    weighted = graph.edges.groupBy("dst").agg(F.sum("rating").alias("weighted_in_degree"),
+                                              F.countDistinct("src").alias("distinct_raters"))
+    stats = (graph.inDegrees.withColumnRenamed("id", "dst")
+             .join(weighted, "dst")
+             .join(movie_vertices.withColumnRenamed("id", "dst"), "dst")
+             .withColumn("avg_rating", F.col("weighted_in_degree") / F.col("inDegree")))
+    assert stats.filter("inDegree != distinct_raters").count() == 0
+    return stats
+
+top_in = stats.orderBy(F.desc("inDegree"), F.desc("weighted_in_degree"), "movieId").limit(TOP_N)
+top_weighted = (stats.orderBy(F.desc("weighted_in_degree"), F.desc("inDegree"), "movieId")
+                .limit(TOP_N))
 \end{lstlisting}
 
 \begin{table}[H]
@@ -142,6 +220,29 @@ top_weighted = movie_stats.orderBy(F.desc("weighted_in_degree"), F.desc("inDegre
     \item 20 phim này (0.2\% trong 9\,724 phim có đánh giá) nhận 4.7\% tổng số lượt đánh giá.
 \end{itemize}
 
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.8\textwidth, height=6.4cm, xlabel={In-degree (số lượt đánh giá)},
+             ylabel={Điểm trung bình}, xmin=190, xmax=340, ymin=3.3, ymax=4.55,
+             axis x line*=bottom, axis y line*=left, grid=major, grid style={black!8},
+             clip=false]
+    \addplot[only marks, mark=*, mark size=2.4pt, cData, fill opacity=0.8] coordinates {
+        (329,4.164) (317,4.429) (307,4.197) (279,4.161) (278,4.192) (251,4.231) (238,3.750)
+        (237,4.032) (224,3.971) (220,4.225) (218,4.273) (215,3.921) (211,4.216) (204,4.238)
+        (204,4.056) (203,3.975) (202,3.446) (201,3.846) (200,4.208) (198,4.106)};
+    \draw[cKafka, thick, dashed] (axis cs:190,3.502) -- (axis cs:340,3.502)
+        node[right, font=\footnotesize, text=cKafka] {TB chung 3.502};
+    \node[font=\footnotesize, anchor=south east] at (axis cs:317,4.44) {Shawshank};
+    \node[font=\footnotesize, anchor=north] at (axis cs:329,4.15) {Forrest Gump};
+    \node[font=\footnotesize, anchor=west] at (axis cs:204,3.43) {Independence Day};
+    \node[font=\footnotesize, anchor=west] at (axis cs:240,3.75) {Jurassic Park};
+\end{axis}
+\end{tikzpicture}
+\caption{Top-20 phim theo in-degree: số lượt đánh giá và điểm trung bình. Phần lớn phim phổ
+biến nằm trên mức trung bình chung, nhưng nhiều lượt đánh giá hơn không có nghĩa là điểm cao hơn.}
+\end{figure}
+
 \textbf{Ba nhận xét:}
 \begin{enumerate}
     \item Weighted in-degree gần như chỉ là in-degree nhân với một hằng số (tương quan 0.993,
@@ -156,11 +257,50 @@ top_weighted = movie_stats.orderBy(F.desc("weighted_in_degree"), F.desc("inDegre
 
 \section{Exercise 2: Top-20 phim theo PageRank}
 
+PageRank cho điểm một đỉnh dựa trên điểm của các đỉnh trỏ tới nó: một đỉnh quan trọng nếu
+được nhiều đỉnh quan trọng trỏ tới. GraphFrames dùng công thức (chưa chuẩn hoá):
+\[
+    PR(v) \;=\; \alpha \;+\; (1-\alpha) \sum_{u \rightarrow v} \frac{PR(u)}{\text{outDegree}(u)},
+    \qquad \alpha = \texttt{resetProbability} = 0.15 .
+\]
+Mỗi đỉnh chia đều điểm của mình cho các cạnh đi ra; $\alpha$ là xác suất ``nhảy ngẫu
+nhiên'' tới một đỉnh bất kỳ, giúp thuật toán hội tụ. Thuật toán lặp 10 vòng
+(\texttt{maxIter = 10}).
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    user/.style={circle, draw=cData!80!black, fill=cData!15, minimum size=9mm, font=\footnotesize},
+    movie/.style={rectangle, rounded corners=3pt, draw=cSpark!80!black, fill=cSpark!12,
+                  minimum width=14mm, minimum height=7mm, font=\footnotesize},
+    e/.style={-{Stealth[length=2.2mm]}, draw=black!55}]
+    \node[user] (a) at (0,1.2) {\texttt{uA}};
+    \node[user] (b) at (0,-1.2) {\texttt{uB}};
+    \node[movie] (x) at (4,1.8) {\texttt{mX}};
+    \node[movie] (y) at (4,0.6) {\texttt{mY}};
+    \node[movie] (z) at (4,-0.6) {\texttt{mZ}};
+    \node[movie] (w) at (4,-1.8) {\texttt{mW}};
+    \draw[e, very thick, cOut!80!black] (a) -- node[above, font=\scriptsize, sloped] {$PR(uA)/2$} (x);
+    \draw[e, very thick, cOut!80!black] (a) -- (y);
+    \foreach \t in {x,y,z,w} \draw[e] (b) -- (\t);
+    \node[font=\scriptsize, text=black!60] at (1.8,-1.95) {$PR(uB)/4$ mỗi cạnh};
+    \node[blk=cGray, anchor=west, align=left, font=\footnotesize] at (5.4,0) {
+        \texttt{uA} chỉ đánh giá 2 phim: mỗi phim nhận\\
+        một nửa điểm của \texttt{uA}.\\
+        \texttt{uB} đánh giá 4 phim: mỗi phim chỉ nhận\\
+        một phần tư điểm của \texttt{uB}.\\[2pt]
+        $\Rightarrow$ lượt đánh giá từ người dùng ``nhẹ''\\
+        \phantom{$\Rightarrow$} có trọng lượng lớn hơn.};
+\end{tikzpicture}
+\caption{Cách PageRank chia điểm trên đồ thị user $\rightarrow$ movie (minh hoạ).}
+\end{figure}
+
 \begin{lstlisting}[language=Python, caption={PageRank toàn cục trên đồ thị user -> movie.}]
-pr = g.pageRank(resetProbability=0.15, maxIter=10)
-top_pr = (pr.vertices.filter("type = 'movie'")
+ranks = graph.pageRank(resetProbability=PAGERANK_RESET, maxIter=PAGERANK_ITERATIONS)  # 0.15, 10
+top_pr = (ranks.vertices.filter("type = 'movie'")
+          .join(stats.select(F.col("dst").alias("id"), "inDegree"), "id")
           .orderBy(F.desc("pagerank"), "movieId")
-          .limit(20))
+          .limit(TOP_N))
 \end{lstlisting}
 
 \begin{table}[H]
@@ -194,6 +334,29 @@ top_pr = (pr.vertices.filter("type = 'movie'")
 \caption{Top-20 phim theo PageRank (resetProbability = 0.15, 10 vòng lặp).}
 \end{table}
 
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.8\textwidth, height=6.2cm, xlabel={In-degree}, ylabel={PageRank}, ymin=2.4,
+             axis x line*=bottom, axis y line*=left, grid=major, grid style={black!8},
+             legend pos=north west, legend style={font=\footnotesize}, clip=false]
+    \addplot[only marks, mark=*, mark size=2.4pt, cData] coordinates {
+        (317,4.5441) (329,4.2275) (307,4.0222) (279,3.7937) (278,3.5485) (237,3.4465)
+        (220,3.3200) (251,3.1460) (238,3.0882) (201,3.0589) (224,2.9996) (215,2.8365)
+        (204,2.8158) (218,2.7911) (202,2.6861) (203,2.6424)};
+    \addplot[only marks, mark=square*, mark size=2.6pt, cSpark] coordinates {
+        (189,2.8096) (190,2.7848) (164,2.7257) (178,2.6952)};
+    \legend{Có trong top-20 in-degree, Chỉ có trong top-20 PageRank}
+    \node[font=\footnotesize, anchor=north] at (axis cs:164,2.66) {Dances with Wolves};
+    \node[font=\footnotesize, anchor=south] at (axis cs:189,2.86) {Batman};
+    \node[font=\footnotesize, anchor=east] at (axis cs:314,4.5441) {Shawshank};
+    \node[font=\footnotesize, anchor=west] at (axis cs:332,4.2275) {Forrest Gump};
+\end{axis}
+\end{tikzpicture}
+\caption{PageRank và in-degree của top-20 phim theo PageRank. Bốn phim chỉ có trong danh sách
+PageRank có in-degree thấp hơn nhưng được nhiều người dùng ``nhẹ'' đánh giá.}
+\end{figure}
+
 \textbf{Nhận xét:}
 \begin{itemize}
     \item GraphFrames trả về PageRank chưa chuẩn hoá (tổng điểm bằng số đỉnh), nên giá trị
@@ -218,16 +381,50 @@ Một \emph{cặp phân cực} là hai user cùng đánh giá một phim với �
 Nhóm dùng motif hai user cùng trỏ tới một phim, giữ \texttt{a.id < b.id} để mỗi cặp chỉ
 đếm một lần:
 
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    user/.style={circle, draw=cData!80!black, fill=cData!15, minimum size=10mm, font=\small},
+    movie/.style={rectangle, rounded corners=3pt, draw=cSpark!80!black, fill=cSpark!12,
+                  minimum width=16mm, minimum height=9mm, font=\small},
+    e/.style={-{Stealth[length=2.4mm]}, thick}]
+    \node[user] (a) at (0,1.1) {\texttt{a}};
+    \node[user] (b) at (0,-1.1) {\texttt{b}};
+    \node[movie] (m) at (4.2,0) {\texttt{m}};
+    \draw[e, cOut!80!black] (a) -- node[above, sloped, font=\footnotesize] {\texttt{e1}: rating 5.0} (m);
+    \draw[e, cKafka] (b) -- node[below, sloped, font=\footnotesize] {\texttt{e2}: rating 1.5} (m);
+    \node[blk=cPurple, anchor=west, font=\footnotesize, align=left] at (6.0,0)
+        {\texttt{(a)-[e1]->(m); (b)-[e2]->(m)}\\[2pt]
+         \texttt{a.id < b.id}\quad (mỗi cặp đếm một lần)\\[2pt]
+         $|\,\texttt{e1.rating} - \texttt{e2.rating}\,| \geq 3.0$};
+\end{tikzpicture}
+\caption{Motif cặp phân cực: hai user cùng đánh giá một phim với độ chênh lệch ít nhất 3 điểm.}
+\end{figure}
+
 \begin{lstlisting}[language=Python, caption={Motif đếm cặp phân cực.}]
-polarized = (g.find("(a)-[e1]->(m); (b)-[e2]->(m)")
-             .filter("a.id < b.id")
-             .filter(F.abs(F.col("e1.rating") - F.col("e2.rating")) >= 3.0)
-             .groupBy(F.col("m.movieId").alias("movieId"))
-             .agg(F.count("*").alias("polarized_pairs")))
+def polarized_pairs(graph):
+    return (graph.find("(a)-[e1]->(m); (b)-[e2]->(m)")
+            .filter("a.id < b.id")
+            .filter(F.abs(F.col("e1.rating") - F.col("e2.rating")) >= POLARIZED_GAP)  # 3.0
+            .groupBy(F.col("m.movieId").alias("movieId"))
+            .agg(F.count("*").alias("polarized_pairs")))
+
+def with_ratio(polarized, stats):
+    all_pairs = F.col("inDegree") * (F.col("inDegree") - 1) / 2       # C(n, 2)
+    return (polarized
+            .join(stats.select("movieId", "title", "inDegree", "avg_rating"), "movieId")
+            .withColumn("polarized_ratio", F.col("polarized_pairs") / all_pairs))
 \end{lstlisting}
 
-Để so sánh giữa các phim, nhóm tính thêm \texttt{polarized\_ratio} = số cặp phân cực / tổng
-số cặp người đánh giá $\binom{n}{2}$.
+Để so sánh giữa các phim, nhóm tính thêm
+\[
+    \texttt{polarized\_ratio} \;=\; \frac{\text{số cặp phân cực}}{\binom{n}{2}}
+    \;=\; \frac{\text{số cặp phân cực}}{n(n-1)/2},
+\]
+với $n$ là số người đánh giá phim (in-degree). Ví dụ \emph{Pulp Fiction} có $n = 307$, tức
+$\binom{307}{2} = 46\,971$ cặp người đánh giá; 3\,083 cặp phân cực ứng với tỉ lệ
+$3\,083 / 46\,971 \approx 0.066$. Số cặp tăng theo $n^2$, nên nếu chỉ đếm số cặp thì phim càng
+nhiều người xem càng dễ đứng đầu.
 
 \begin{table}[H]
 \centering
@@ -264,6 +461,30 @@ số cặp người đánh giá $\binom{n}{2}$.
 \caption{Đối chiếu: tỉ lệ cặp phân cực cao nhất trong các phim có ít nhất 30 lượt đánh giá.}
 \end{table}
 
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[hbar, width=0.6\textwidth, height=8.6cm, xmin=0, xmax=0.23, bar width=7pt,
+             bar shift=0pt, xlabel={Tỉ lệ cặp phân cực}, ytick={0,...,14},
+             xticklabel style={/pgf/number format/fixed},
+             nodes near coords={\pgfmathprintnumber[fixed,fixed zerofill,precision=3]{\pgfplotspointmeta}},
+             yticklabels={Thin Red Line,Blair Witch Project,Akira,Girl w/ Dragon Tattoo,MST3K,
+                          Schindler's List,American Beauty,Matrix,Pulp Fiction,
+                          Lord of the Rings,Independence Day,Braveheart,Star Wars IV,
+                          Silence of the Lambs,Forrest Gump},
+             legend style={at={(1.03,0.5)}, anchor=west, font=\footnotesize}]
+    \addplot[fill=cKafka!65, draw=cKafka!80!black] coordinates {
+        (0.202,0) (0.184,1) (0.175,2) (0.173,3) (0.162,4)};
+    \addplot[fill=cData!65, draw=cData!80!black] coordinates {
+        (0.073,5) (0.072,6) (0.068,7) (0.066,8) (0.060,9) (0.057,10) (0.056,11) (0.047,12)
+        (0.036,13) (0.029,14)};
+    \legend{Top-5 theo tỉ lệ, Top-10 theo số cặp}
+\end{axis}
+\end{tikzpicture}
+\caption{Tỉ lệ cặp phân cực: các phim nhiều cặp phân cực nhất (xanh) đều có tỉ lệ thấp hơn hẳn
+các phim thật sự gây chia rẽ (đỏ).}
+\end{figure}
+
 \textbf{Ba nhận xét:}
 \begin{enumerate}
     \item Cả 10 phim đứng đầu theo số cặp phân cực đều nằm trong top-20 in-degree, vì số cặp
@@ -275,5 +496,33 @@ số cặp người đánh giá $\binom{n}{2}$.
           Red Line} (20.2\% cặp phân cực) và \emph{The Blair Witch Project} (18.4\%, điểm
           trung bình chỉ 2.797), nên tỉ lệ cặp phân cực là thước đo tranh cãi phù hợp hơn.
 \end{enumerate}
+
+\appendix
+\section{Mã nguồn và cách chạy}
+
+\subsection{Cấu trúc mã nguồn}
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{|p{4.2cm}|p{9.4cm}|}
+\hline
+\textbf{Hàm} & \textbf{Nhiệm vụ} \\ \hline
+\texttt{load} & Đọc một topic \texttt{Lab1\_*}, giải mã JSON, bỏ bản ghi thiếu khoá hoặc trùng. \\ \hline
+\texttt{build\_graph} & Tạo đỉnh user/movie, cạnh user $\rightarrow$ movie và GraphFrame. \\ \hline
+\texttt{movie\_degrees} & Tính in-degree, weighted in-degree và điểm trung bình của mọi phim. \\ \hline
+\texttt{ex1\_popularity\_bias} & Top-20 theo hai tiêu chí và các số liệu cho phần nhận xét. \\ \hline
+\texttt{ex2\_pagerank} & PageRank toàn cục, top-20 phim. \\ \hline
+\texttt{polarized\_pairs}, \texttt{with\_ratio} & Motif đếm cặp phân cực và tỉ lệ cặp phân cực. \\ \hline
+\texttt{ex3\_controversial} & Top-10 phim tranh cãi và bảng đối chiếu theo tỉ lệ. \\ \hline
+\texttt{overlap} & Đếm số phim chung giữa hai danh sách (dùng cho các so sánh). \\ \hline
+\end{tabular}
+\caption{Các hàm chính trong \texttt{lab03.py}.}
+\end{table}
+
+\subsection{Cách chạy}
+\begin{lstlisting}[language=bash]
+# Trong thu muc lab3 (cum Kafka cua Lab 1 phai dang chay)
+docker compose run --rm spark python3 -u lab03.py > lab03_output.txt
+\end{lstlisting}
 
 \end{document}
