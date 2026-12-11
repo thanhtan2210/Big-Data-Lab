@@ -1,0 +1,314 @@
+% Báo cáo Lab 1. Biên dịch trong thư mục docs/lab1: latexmk -pdf main.tex
+% Số liệu lấy từ excercise-done/lab1/lab01_output.txt.
+\documentclass[a4paper]{article}
+\input{../preamble}
+
+\begin{document}
+
+\makecover{Lab 1 Assignment}{Kafka \& Spark Tutorial}
+\newpage
+
+\section{Môi trường và dữ liệu}
+
+\subsection{Môi trường thực thi}
+\begin{itemize}
+    \item Spark 4.1.0 (PySpark) chạy ở chế độ \texttt{local[*]}.
+    \item Thư viện kết nối Kafka: \texttt{spark-sql-kafka-0-10\_2.13}.
+    \item Cụm Kafka gồm \textbf{3 broker}. Địa chỉ broker được đọc từ biến môi trường
+          \texttt{BOOTSTRAP}, nên cùng một mã nguồn chạy được trên cụm của lớp
+          (\texttt{10.1.1.10:30090}, \texttt{10.1.1.27:30091}, \texttt{10.1.1.203:30092})
+          và trên cụm dự phòng do nhóm tự triển khai.
+    \item Kết quả trong báo cáo được chạy trên \textbf{cụm dự phòng}: 3 node Kafka 4.4.0
+          chế độ KRaft (mỗi node vừa là controller vừa là broker), triển khai bằng
+          Docker Compose trên server Linux của nhóm. Spark chạy trong một container
+          cùng mạng Docker và kết nối tới \texttt{broker-1:9092}, \texttt{broker-2:9092},
+          \texttt{broker-3:9092}.
+\end{itemize}
+
+\subsection{Dữ liệu}
+Dữ liệu là bộ \textbf{MovieLens small} gồm 3 topic:
+
+\begin{table}[H]
+\centering
+\begin{tabular}{|l|l|r|}
+\hline
+\textbf{Topic} & \textbf{Các trường} & \textbf{Số bản ghi} \\ \hline
+\texttt{ratings} & \texttt{userId, movieId, rating, timestamp} & 100\,836 \\ \hline
+\texttt{movies}  & \texttt{movieId, title, genres}              & 9\,742 \\ \hline
+\texttt{tags}    & \texttt{userId, movieId, tag, timestamp}     & 3\,683 \\ \hline
+\end{tabular}
+\caption{Ba topic dữ liệu MovieLens trên Kafka.}
+\end{table}
+
+Script \texttt{push\_to\_kafka.py} xoá và tạo lại 3 topic (3 partition, hệ số nhân bản 3),
+ghi dữ liệu từ file CSV, sau đó \textbf{đọc lại để đối chiếu số bản ghi}. Bước đối chiếu
+này cần thiết vì thao tác xoá topic trong Kafka là bất đồng bộ: nếu tạo lại topic khi
+topic cũ chưa xoá xong, dữ liệu có thể bị ghi chồng nhiều lần và mọi phép đếm phía sau
+đều sai. Kết quả đối chiếu:
+
+\begin{lstlisting}
+ratings  csv= 100836 kafka= 100836 OK
+movies   csv=   9742 kafka=   9742 OK
+tags     csv=   3683 kafka=   3683 OK
+\end{lstlisting}
+
+\section{Lấy dữ liệu từ Kafka}
+
+\subsection{Kết nối 3 broker}
+Spark và \texttt{AdminClient} nhận danh sách cả 3 broker trong tham số
+\texttt{bootstrap.servers}. Client chỉ cần kết nối được một broker để lấy metadata
+của toàn cụm, nhưng khai báo đủ 3 địa chỉ giúp job vẫn chạy khi một broker gặp sự cố.
+
+\begin{lstlisting}[language=Python, caption={Kết nối và liệt kê broker.}]
+BOOTSTRAP = os.environ.get("BOOTSTRAP", "localhost:9092,localhost:9192,localhost:9292")
+
+md = AdminClient({"bootstrap.servers": BOOTSTRAP}).list_topics(timeout=10)
+print("Brokers:", sorted(f"{b.id}@{b.host}:{b.port}" for b in md.brokers.values()))
+
+def read_topic(topic):
+    return (spark.read.format("kafka")
+            .option("kafka.bootstrap.servers", BOOTSTRAP)
+            .option("subscribe", topic)
+            .option("startingOffsets", "earliest")
+            .option("endingOffsets", "latest")
+            .load())
+\end{lstlisting}
+
+Kết quả: cả 3 broker đều hoạt động, mỗi topic được chia thành 3 partition.
+\begin{lstlisting}
+Brokers: ['1@broker-1:9092', '2@broker-2:9092', '3@broker-3:9092']
+topic ratings: 3 partitions
+topic movies: 3 partitions
+topic tags: 3 partitions
+\end{lstlisting}
+
+\subsection{Lỗi định dạng dữ liệu}
+Nguồn \texttt{kafka} của Spark không trả về các cột \texttt{userId}, \texttt{movieId},
+\texttt{rating}\ldots{} mà trả về một bảng có schema cố định. Nội dung bản ghi nằm trong
+cột \texttt{value} với kiểu \texttt{binary}:
+
+\begin{lstlisting}
+root
+ |-- key: binary (nullable = true)
+ |-- value: binary (nullable = true)
+ |-- topic: string (nullable = true)
+ |-- partition: integer (nullable = true)
+ |-- offset: long (nullable = true)
+ |-- timestamp: timestamp (nullable = true)
+ |-- timestampType: integer (nullable = true)
+
+value (binary):
+[7B 22 75 73 65 72 49 64 22 3A 34 2C 22 6D 6F 76 69 65 49 64 22 3A 32 37 ...]
+value (cast to string):
+{"userId":4,"movieId":2762,"rating":4.0,"timestamp":964539986}
+\end{lstlisting}
+
+\textbf{Nguyên nhân:} Kafka chỉ lưu và truyền \emph{mảng byte}, broker không biết và
+không kiểm tra cấu trúc bên trong. Việc mã hoá do producer đảm nhiệm, việc giải mã do
+consumer đảm nhiệm. Nếu dùng trực tiếp cột \texttt{value} để lọc hay tính toán, Spark
+báo lỗi không tìm thấy cột hoặc sai kiểu dữ liệu.
+
+Ngoài ra, vì broker không kiểm tra nội dung, một topic có thể chứa bản ghi hỏng
+(JSON sai cú pháp, số được ghi dưới dạng chuỗi, thiếu trường) hoặc bản ghi bị gửi trùng.
+Cách giải mã cần chịu được những trường hợp đó thay vì làm hỏng cả job.
+
+\textbf{Cách xử lý:}
+\begin{enumerate}
+    \item Ép kiểu \texttt{value} từ \texttt{binary} sang \texttt{string} để thu được chuỗi JSON.
+    \item Đọc JSON bằng \texttt{from\_json} với mọi trường khai báo kiểu chuỗi. Spark vẫn đọc
+          được giá trị số vào trường chuỗi, nên số ghi dạng \texttt{3.5} hay \texttt{"3.5"}
+          đều không bị mất.
+    \item Ép từng trường về kiểu đúng bằng \texttt{try\_cast}: giá trị không ép được trở
+          thành \texttt{null} thay vì gây lỗi.
+    \item Loại bản ghi thiếu khoá hoặc giá trị không hợp lệ (ví dụ \texttt{rating}
+          ngoài khoảng 0.5--5, tag rỗng).
+    \item Loại bản ghi trùng theo khoá tự nhiên: \texttt{(userId, movieId)} với
+          \texttt{ratings}, \texttt{movieId} với \texttt{movies}.
+\end{enumerate}
+
+\begin{lstlisting}[language=Python, caption={Giải mã và làm sạch dữ liệu.}]
+SCHEMAS = {
+    "ratings": {"userId": "INT", "movieId": "INT", "rating": "DOUBLE", "timestamp": "BIGINT"},
+    "movies":  {"movieId": "INT", "title": "STRING", "genres": "STRING"},
+    "tags":    {"userId": "INT", "movieId": "INT", "tag": "STRING", "timestamp": "BIGINT"},
+}
+
+def parse(topic):
+    cols = SCHEMAS[topic]
+    json_schema = ", ".join(f"`{c}` STRING" for c in cols)
+    return (raw[topic]
+            .select(F.from_json(F.col("value").cast("string"), json_schema).alias("d"))
+            .select([F.expr(f"try_cast(trim(d.`{c}`) AS {t})").alias(c)
+                     for c, t in cols.items()]))
+\end{lstlisting}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{|l|r|r|r|r|}
+\hline
+\textbf{Topic} & \textbf{Thô} & \textbf{Không hợp lệ} & \textbf{Trùng} & \textbf{Còn lại} \\ \hline
+\texttt{ratings} & 100\,836 & 0 & 0 & 100\,836 \\ \hline
+\texttt{movies}  & 9\,742   & 0 & 0 & 9\,742 \\ \hline
+\texttt{tags}    & 3\,683   & 0 & 0 & 3\,683 \\ \hline
+\end{tabular}
+\caption{Số bản ghi trước và sau khi làm sạch.}
+\end{table}
+
+Trên cụm dự phòng, mọi bản ghi đều giải mã được và không có bản ghi trùng, vì dữ liệu
+do chính nhóm ghi vào và đã được đối chiếu. Các bước kiểm tra vẫn được giữ để mã nguồn
+chạy an toàn trên dữ liệu của cụm khác.
+
+\section{Xử lý dữ liệu}
+
+\subsection{Top 5 phim có điểm trung bình cao nhất}
+Tìm 5 phim (theo \texttt{movieId}) có điểm trung bình cao nhất trong số các phim có
+\textbf{hơn 30 lượt đánh giá}.
+\begin{enumerate}
+    \item Nhóm \texttt{ratings} theo \texttt{movieId}, tính điểm trung bình
+          (\texttt{avg\_rating}) và số lượt đánh giá (\texttt{n\_ratings}).
+    \item Giữ các phim có \texttt{n\_ratings > 30}.
+    \item Sắp xếp giảm dần theo \texttt{avg\_rating}. Khi bằng điểm, ưu tiên phim có nhiều
+          lượt đánh giá hơn, sau đó đến \texttt{movieId} nhỏ hơn, để kết quả ổn định giữa các lần chạy.
+    \item Lấy 5 dòng đầu rồi mới join với \texttt{movies} để hiển thị tên phim.
+\end{enumerate}
+Điểm chỉ được làm tròn khi hiển thị; việc sắp xếp dùng giá trị chưa làm tròn để
+không tạo ra trường hợp bằng điểm giả.
+
+\begin{lstlisting}[language=Python, caption={Top 5 phim.}]
+movie_stats = (ratings.groupBy("movieId")
+               .agg(F.avg("rating").alias("avg_rating"), F.count("*").alias("n_ratings")))
+
+top5 = (movie_stats.filter("n_ratings > 30")
+        .orderBy(F.desc("avg_rating"), F.desc("n_ratings"), "movieId")
+        .limit(5)
+        .join(movies.select("movieId", "title"), "movieId", "left"))
+\end{lstlisting}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{|r|l|r|r|}
+\hline
+\textbf{movieId} & \textbf{Tên phim} & \textbf{avg\_rating} & \textbf{n\_ratings} \\ \hline
+318  & Shawshank Redemption, The (1994) & 4.429 & 317 \\ \hline
+1204 & Lawrence of Arabia (1962)        & 4.300 & 45 \\ \hline
+858  & Godfather, The (1972)            & 4.289 & 192 \\ \hline
+2959 & Fight Club (1999)                & 4.273 & 218 \\ \hline
+1276 & Cool Hand Luke (1967)            & 4.272 & 57 \\ \hline
+\end{tabular}
+\caption{Top 5 phim có điểm trung bình cao nhất (hơn 30 lượt đánh giá).}
+\end{table}
+
+\subsection{5 tag gắn với điểm trung bình thấp nhất}
+Bảng \texttt{tags} không có cột điểm, nên điểm của một tag được định nghĩa là
+\emph{trung bình mọi lượt đánh giá của các phim mang tag đó}: join \texttt{tags} với
+\texttt{ratings} theo \texttt{movieId}.
+\begin{itemize}
+    \item Chuẩn hoá tag về chữ thường và bỏ khoảng trắng thừa, để ``Boring'' và
+          ``boring '' được coi là một tag.
+    \item Loại cặp \texttt{(movieId, tag)} trùng lặp. Nhiều người có thể gắn cùng một tag
+          cho một phim; nếu không loại trùng, các lượt đánh giá của phim đó bị nhân lên
+          nhiều lần và làm lệch điểm trung bình.
+\end{itemize}
+
+\begin{lstlisting}[language=Python, caption={5 tag có điểm trung bình thấp nhất.}]
+movie_tags = tags.select("movieId", F.lower(F.trim("tag")).alias("tag")).distinct()
+
+tag_stats = (movie_tags.join(ratings, "movieId")
+             .groupBy("tag")
+             .agg(F.avg("rating").alias("avg_rating"),
+                  F.countDistinct("movieId").alias("n_movies"),
+                  F.count("*").alias("n_ratings")))
+
+worst5 = tag_stats.orderBy("avg_rating", F.desc("n_ratings"), "tag").limit(5)
+\end{lstlisting}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{|l|r|r|r|}
+\hline
+\textbf{Tag} & \textbf{avg\_rating} & \textbf{n\_movies} & \textbf{n\_ratings} \\ \hline
+symbolic & 0.500 & 1 & 1 \\ \hline
+stage    & 1.750 & 1 & 2 \\ \hline
+tokyo    & 2.000 & 1 & 1 \\ \hline
+snl      & 2.100 & 1 & 10 \\ \hline
+jungle   & 2.136 & 1 & 11 \\ \hline
+\end{tabular}
+\caption{5 tag có điểm trung bình thấp nhất.}
+\end{table}
+
+\subsection{Phim mang các tag này có thật sự bị đánh giá thấp?}
+Để trả lời, nhóm xét từng phim mang 5 tag trên: điểm trung bình và số lượt đánh giá
+của từng phim, số phim của mỗi tag, rồi so với điểm trung bình của toàn bộ dữ liệu.
+
+\begin{lstlisting}[language=Python, caption={Phân tích chi tiết các tag thấp điểm nhất.}]
+worst_tags = [r["tag"] for r in worst5.collect()]
+
+detail = (movie_tags.filter(F.col("tag").isin(worst_tags))
+          .join(movie_stats, "movieId")
+          .join(movies.select("movieId", "title"), "movieId", "left"))
+
+detail.groupBy("tag").agg(F.count("*").alias("n_movies"),
+                          F.sum("n_ratings").alias("total_ratings"))
+ratings.agg(F.avg("rating").alias("global_avg"))
+tag_stats.groupBy("n_movies").count()
+tag_stats.filter("n_movies >= 5").orderBy("avg_rating")
+\end{lstlisting}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{|l|r|l|r|r|}
+\hline
+\textbf{Tag} & \textbf{movieId} & \textbf{Tên phim} & \textbf{avg\_rating} & \textbf{n\_ratings} \\ \hline
+jungle   & 1474  & Jungle2Jungle (1997)            & 2.136 & 11 \\ \hline
+snl      & 2296  & Night at the Roxbury, A (1998)  & 2.100 & 10 \\ \hline
+stage    & 8943  & Being Julia (2004)              & 1.750 & 2 \\ \hline
+symbolic & 26717 & Begotten (1990)                 & 0.500 & 1 \\ \hline
+tokyo    & 6407  & Walk, Don't Run (1966)          & 2.000 & 1 \\ \hline
+\end{tabular}
+\caption{Các phim mang 5 tag thấp điểm nhất. Mỗi tag chỉ gắn với đúng 1 phim.}
+\end{table}
+
+\begin{itemize}
+    \item \textbf{Số phim mỗi tag:} cả 5 tag đều chỉ gắn với \textbf{1 phim}. Tổng số
+          lượt đánh giá đứng sau mỗi tag chỉ từ 1 đến 11.
+    \item \textbf{Điểm trung bình toàn bộ dữ liệu:} 3.502 (100\,836 lượt đánh giá).
+    \item \textbf{Phân bố:} có 931 tag chỉ gắn với đúng 1 phim, nhiều hơn hẳn số tag gắn
+          với 2 phim (218) hay 3 phim (93). Phần lớn tag là tag hiếm, nên danh sách tag
+          thấp điểm nhất gần như chắc chắn rơi vào nhóm này.
+\end{itemize}
+
+Để kiểm chứng, nhóm tính lại 5 tag thấp điểm nhất nhưng chỉ xét các tag gắn với
+\textbf{ít nhất 5 phim}:
+
+\begin{table}[H]
+\centering
+\begin{tabular}{|l|r|r|r|}
+\hline
+\textbf{Tag} & \textbf{avg\_rating} & \textbf{n\_movies} & \textbf{n\_ratings} \\ \hline
+jason         & 2.558 & 5 & 26 \\ \hline
+twins         & 3.034 & 6 & 88 \\ \hline
+bad           & 3.074 & 8 & 196 \\ \hline
+ryan reynolds & 3.094 & 5 & 64 \\ \hline
+family        & 3.168 & 8 & 191 \\ \hline
+\end{tabular}
+\caption{Kiểm chứng: 5 tag thấp điểm nhất khi tag phải gắn với ít nhất 5 phim.}
+\end{table}
+
+\textbf{Nhận xét:}
+\begin{itemize}
+    \item Không tag nào trong 5 tag ban đầu còn xuất hiện sau khi đặt ngưỡng.
+    \item Điểm thấp nhất tăng từ 0.5 lên 2.558. Bốn tag còn lại chỉ thấp hơn điểm trung
+          bình chung (3.502) khoảng 0.3--0.5 điểm.
+    \item Riêng \texttt{jason} thấp hơn trung bình gần 1 điểm và nhất quán trên 5 phim khác
+          nhau, nhưng chỉ dựa trên 26 lượt đánh giá. Đây là dấu hiệu đáng chú ý, chưa đủ
+          để khẳng định một xu hướng.
+\end{itemize}
+
+\textbf{Kết luận:} Kết quả ``5 tag gắn với điểm trung bình thấp nhất'' \textbf{không cho
+phép kết luận} rằng phim mang những tag này có xu hướng bị đánh giá thấp. Mỗi tag chỉ
+gắn với một phim và dựa trên 1--11 lượt đánh giá, nên ``điểm của tag'' thực chất là điểm
+của một bộ phim cụ thể. Kết quả chỉ cho biết vài bộ phim bị chấm thấp tình cờ mang tag
+hiếm. Muốn rút ra kết luận về tag, cần đặt ngưỡng tối thiểu cho số phim và số lượt đánh
+giá của mỗi tag, rồi so sánh với điểm trung bình chung.
+
+\end{document}
