@@ -1,0 +1,116 @@
+ratings: 100836 | movies: 9742 | tags: 3683
+Đỉnh: 10352 (user: 610 , movie: 9742 )
+Cạnh: 100836
+Top-20 phim theo in-degree:
++-------+---------------------------------------------+--------+------------------+----------+
+|movieId|                                        title|inDegree|weighted_in_degree|avg_rating|
++-------+---------------------------------------------+--------+------------------+----------+
+|    356|                          Forrest Gump (1994)|     329|            1370.0|     4.164|
+|    318|             Shawshank Redemption, The (1994)|     317|            1404.0|     4.429|
+|    296|                          Pulp Fiction (1994)|     307|            1288.5|     4.197|
+|    593|             Silence of the Lambs, The (1991)|     279|            1161.0|     4.161|
+|   2571|                           Matrix, The (1999)|     278|            1165.5|     4.192|
+|    260|    Star Wars: Episode IV - A New Hope (1977)|     251|            1062.0|     4.231|
+|    480|                         Jurassic Park (1993)|     238|             892.5|      3.75|
+|    110|                            Braveheart (1995)|     237|             955.5|     4.032|
+|    589|            Terminator 2: Judgment Day (1991)|     224|             889.5|     3.971|
+|    527|                      Schindler's List (1993)|     220|             929.5|     4.225|
+|   2959|                            Fight Club (1999)|     218|             931.5|     4.273|
+|      1|                             Toy Story (1995)|     215|             843.0|     3.921|
+|   1196|Star Wars: Episode V - The Empire Strikes ...|     211|             889.5|     4.216|
+|     50|                   Usual Suspects, The (1995)|     204|             864.5|     4.238|
+|   2858|                       American Beauty (1999)|     204|             827.5|     4.056|
+|     47|                  Seven (a.k.a. Se7en) (1995)|     203|             807.0|     3.975|
+|    780|         Independence Day (a.k.a. ID4) (1996)|     202|             696.0|     3.446|
+|    150|                             Apollo 13 (1995)|     201|             773.0|     3.846|
+|   1198|Raiders of the Lost Ark (Indiana Jones and...|     200|             841.5|     4.208|
+|   4993|Lord of the Rings: The Fellowship of the R...|     198|             813.0|     4.106|
++-------+---------------------------------------------+--------+------------------+----------+
+
+Top-20 phim theo weighted in-degree:
++-------+---------------------------------------------+--------+------------------+----------+
+|movieId|                                        title|inDegree|weighted_in_degree|avg_rating|
++-------+---------------------------------------------+--------+------------------+----------+
+|    318|             Shawshank Redemption, The (1994)|     317|            1404.0|     4.429|
+|    356|                          Forrest Gump (1994)|     329|            1370.0|     4.164|
+|    296|                          Pulp Fiction (1994)|     307|            1288.5|     4.197|
+|   2571|                           Matrix, The (1999)|     278|            1165.5|     4.192|
+|    593|             Silence of the Lambs, The (1991)|     279|            1161.0|     4.161|
+|    260|    Star Wars: Episode IV - A New Hope (1977)|     251|            1062.0|     4.231|
+|    110|                            Braveheart (1995)|     237|             955.5|     4.032|
+|   2959|                            Fight Club (1999)|     218|             931.5|     4.273|
+|    527|                      Schindler's List (1993)|     220|             929.5|     4.225|
+|    480|                         Jurassic Park (1993)|     238|             892.5|      3.75|
+|    589|            Terminator 2: Judgment Day (1991)|     224|             889.5|     3.971|
+|   1196|Star Wars: Episode V - The Empire Strikes ...|     211|             889.5|     4.216|
+|     50|                   Usual Suspects, The (1995)|     204|             864.5|     4.238|
+|      1|                             Toy Story (1995)|     215|             843.0|     3.921|
+|   1198|Raiders of the Lost Ark (Indiana Jones and...|     200|             841.5|     4.208|
+|   2858|                       American Beauty (1999)|     204|             827.5|     4.056|
+|    858|                        Godfather, The (1972)|     192|             823.5|     4.289|
+|   4993|Lord of the Rings: The Fellowship of the R...|     198|             813.0|     4.106|
+|   1210|Star Wars: Episode VI - Return of the Jedi...|     196|             811.0|     4.138|
+|     47|                  Seven (a.k.a. Se7en) (1995)|     203|             807.0|     3.975|
++-------+---------------------------------------------+--------+------------------+----------+
+
+Số phim chung giữa hai danh sách top-20: 18/20
+Điểm TB toàn bộ: 3.502 | điểm TB của top-20 in-degree: 4.082
+Tương quan Pearson in-degree ~ weighted in-degree: 0.993
+Tương quan Pearson in-degree ~ avg_rating (mọi phim): 0.127
+Top-20 in-degree trùng với top-20 điểm cao nhất (>30 lượt): 6/20
+Top-20 in-degree chiếm 4.7% tổng số lượt đánh giá trên 9724 phim có đánh giá
+Top-20 phim theo PageRank:
++-------+----------------------------------------+----------------------------------------+--------+--------+
+|movieId|                                   title|                                  genres|pagerank|inDegree|
++-------+----------------------------------------+----------------------------------------+--------+--------+
+|    318|        Shawshank Redemption, The (1994)|                             Crime|Drama|  4.5441|     317|
+|    356|                     Forrest Gump (1994)|                Comedy|Drama|Romance|War|  4.2275|     329|
+|    296|                     Pulp Fiction (1994)|             Comedy|Crime|Drama|Thriller|  4.0222|     307|
+|    593|        Silence of the Lambs, The (1991)|                   Crime|Horror|Thriller|  3.7937|     279|
+|   2571|                      Matrix, The (1999)|                  Action|Sci-Fi|Thriller|  3.5485|     278|
+|    110|                       Braveheart (1995)|                        Action|Drama|War|  3.4465|     237|
+|    527|                 Schindler's List (1993)|                               Drama|War|    3.32|     220|
+|    260|Star Wars: Episode IV - A New Hope (1...|                 Action|Adventure|Sci-Fi|   3.146|     251|
+|    480|                    Jurassic Park (1993)|        Action|Adventure|Sci-Fi|Thriller|  3.0882|     238|
+|    150|                        Apollo 13 (1995)|                    Adventure|Drama|IMAX|  3.0589|     201|
+|    589|       Terminator 2: Judgment Day (1991)|                           Action|Sci-Fi|  2.9996|     224|
+|      1|                        Toy Story (1995)|Adventure|Animation|Children|Comedy|F...|  2.8365|     215|
+|     50|              Usual Suspects, The (1995)|                  Crime|Mystery|Thriller|  2.8158|     204|
+|    592|                           Batman (1989)|                   Action|Crime|Thriller|  2.8096|     189|
+|   2959|                       Fight Club (1999)|             Action|Crime|Drama|Thriller|  2.7911|     218|
+|    457|                    Fugitive, The (1993)|                                Thriller|  2.7848|     190|
+|    590|               Dances with Wolves (1990)|                 Adventure|Drama|Western|  2.7257|     164|
+|    380|                        True Lies (1994)|Action|Adventure|Comedy|Romance|Thriller|  2.6952|     178|
+|    780|    Independence Day (a.k.a. ID4) (1996)|        Action|Adventure|Sci-Fi|Thriller|  2.6861|     202|
+|     47|             Seven (a.k.a. Se7en) (1995)|                        Mystery|Thriller|  2.6424|     203|
++-------+----------------------------------------+----------------------------------------+--------+--------+
+
+Top-20 PageRank trùng với top-20 in-degree: 16/20
+Top-10 phim gây tranh cãi nhất:
++-------+---------------------------------------------+---------------+--------+----------+---------------+
+|movieId|                                        title|polarized_pairs|inDegree|avg_rating|polarized_ratio|
++-------+---------------------------------------------+---------------+--------+----------+---------------+
+|    296|                          Pulp Fiction (1994)|           3083|     307|     4.197|          0.066|
+|   2571|                           Matrix, The (1999)|           2633|     278|     4.192|          0.068|
+|    527|                      Schindler's List (1993)|           1747|     220|     4.225|          0.073|
+|    356|                          Forrest Gump (1994)|           1569|     329|     4.164|          0.029|
+|    110|                            Braveheart (1995)|           1555|     237|     4.032|          0.056|
+|   2858|                       American Beauty (1999)|           1499|     204|     4.056|          0.072|
+|    260|    Star Wars: Episode IV - A New Hope (1977)|           1485|     251|     4.231|          0.047|
+|    593|             Silence of the Lambs, The (1991)|           1402|     279|     4.161|          0.036|
+|   4993|Lord of the Rings: The Fellowship of the R...|           1178|     198|     4.106|           0.06|
+|    780|         Independence Day (a.k.a. ID4) (1996)|           1166|     202|     3.446|          0.057|
++-------+---------------------------------------------+---------------+--------+----------+---------------+
+
+Top-10 tranh cãi nằm trong top-20 in-degree: 10/10
+Tỉ lệ cặp phân cực cao nhất trong số phim có ít nhất 30 lượt đánh giá:
++-------+---------------------------------------------+---------------+--------+----------+---------------+
+|movieId|                                        title|polarized_pairs|inDegree|avg_rating|polarized_ratio|
++-------+---------------------------------------------+---------------+--------+----------+---------------+
+|   2427|                    Thin Red Line, The (1998)|            120|      35|       3.3|          0.202|
+|   2710|              Blair Witch Project, The (1999)|            370|      64|     2.797|          0.184|
+|   1274|                                 Akira (1988)|            130|      39|     3.744|          0.175|
+|  91658|      Girl with the Dragon Tattoo, The (2011)|            149|      42|     3.488|          0.173|
+|    671|Mystery Science Theater 3000: The Movie (1...|            102|      36|     3.486|          0.162|
++-------+---------------------------------------------+---------------+--------+----------+---------------+
+only showing top 5 rows
