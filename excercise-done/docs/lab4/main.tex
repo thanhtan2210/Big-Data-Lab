@@ -1,0 +1,300 @@
+% Báo cáo Lab 4. Biên dịch trong thư mục docs/lab4: latexmk -pdf main.tex
+% Số liệu lấy từ excercise-done/lab4/lab04_output.txt.
+\documentclass[a4paper]{article}
+\input{../preamble}
+
+\begin{document}
+
+\makecover{Lab 4 Assignment}{Spark ML}
+\newpage
+
+\section{Exercise 0: Môi trường và dữ liệu}
+
+\begin{itemize}
+    \item Spark 4.1.0 (PySpark, \texttt{pyspark.ml}) chạy trong container trên server Linux của
+          nhóm, với thư viện \texttt{spark-sql-kafka-0-10\_2.13} như Lab 1.
+    \item Dữ liệu đọc từ cụm Kafka 3 broker của nhóm, các topic \texttt{movies},
+          \texttt{ratings}, \texttt{tags} theo đề. Địa chỉ broker đọc từ biến môi trường
+          \texttt{BOOTSTRAP}; giá trị mặc định là ba địa chỉ theo đề:\\
+          \texttt{localhost:9092}, \texttt{localhost:9192}, \texttt{localhost:9292}.
+    \item Mỗi bản ghi là chuỗi JSON trong cột \texttt{value}. Nhóm giải mã theo schema, ép kiểu
+          bằng \texttt{try\_cast}, loại bản ghi thiếu khoá hoặc trùng, giống Lab 1. Kết quả:
+          100\,836 ratings, 9\,742 movies, 3\,683 tags. Cột \texttt{genres} được tách theo
+          ``\texttt{|}'' thành mảng \texttt{genre\_list}.
+    \item Mã nguồn: \texttt{lab04.py}. Mọi phép chia dữ liệu và mô hình dùng \texttt{seed = 42}.
+\end{itemize}
+
+\begin{lstlisting}[language=Python, caption={Đọc topic và giải mã theo schema.}]
+def load(topic):
+    cols = SCHEMAS[topic]
+    json_schema = ", ".join(f"`{c}` STRING" for c in cols)
+    raw = (spark.read.format("kafka")
+           .option("kafka.bootstrap.servers", BOOTSTRAP)
+           .option("subscribe", topic)
+           .option("startingOffsets", "earliest")
+           .load())
+    return (raw.select(F.from_json(F.col("value").cast("string"), json_schema).alias("d"))
+               .select([F.expr(f"try_cast(trim(d.`{c}`) AS {t})").alias(c)
+                        for c, t in cols.items()])
+               .dropna(subset=KEYS[topic])
+               .dropDuplicates(KEYS[topic]))
+
+ratings = load("ratings").filter(F.col("rating").between(0.5, 5.0))
+movies = load("movies").withColumn("genre_list", F.split("genres", r"\|"))
+\end{lstlisting}
+
+\section{Exercise 1: User có thích phim không?}
+
+\begin{itemize}
+    \item \textbf{Nhãn:} 1 nếu \texttt{rating >= 4.0}, ngược lại 0. Tỉ lệ nhãn 1 là 48.2\%,
+          hai lớp gần cân bằng.
+    \item \textbf{Đặc trưng:} \texttt{userId} và \texttt{movieId} là biến phân loại, nên được
+          đưa qua \texttt{StringIndexer} rồi \texttt{OneHotEncoder}, để mô hình không coi id
+          là một đại lượng có thứ tự. Thể loại được biến thành vector 0/1 bằng
+          \texttt{CountVectorizer} với \texttt{binary=True}. \texttt{VectorAssembler} ghép ba vector thành
+          \texttt{features}.
+    \item \textbf{Mô hình:} \texttt{LogisticRegression} (\texttt{maxIter = 50},
+          \texttt{regParam = 0.01}). Chia 80\% huấn luyện (80\,886 dòng), 20\% kiểm tra
+          (19\,950 dòng).
+\end{itemize}
+
+\begin{lstlisting}[language=Python, caption={Pipeline phân loại.}]
+data = (ratings.join(movies.select("movieId", "genre_list"), "movieId")
+        .withColumn("label", (F.col("rating") >= 4.0).cast("double")))
+train, test = data.randomSplit([0.8, 0.2], seed=42)
+
+clf_pipeline = Pipeline(stages=[
+    StringIndexer(inputCols=["userId", "movieId"], outputCols=["user_idx", "movie_idx"],
+                  handleInvalid="keep"),
+    OneHotEncoder(inputCols=["user_idx", "movie_idx"], outputCols=["user_vec", "movie_vec"],
+                  handleInvalid="keep"),
+    CountVectorizer(inputCol="genre_list", outputCol="genre_vec", binary=True),
+    VectorAssembler(inputCols=["user_vec", "movie_vec", "genre_vec"], outputCol="features"),
+    LogisticRegression(featuresCol="features", labelCol="label", maxIter=50, regParam=0.01),
+])
+clf_model = clf_pipeline.fit(train)
+auc = BinaryClassificationEvaluator(labelCol="label").evaluate(clf_model.transform(test))
+\end{lstlisting}
+
+\textbf{Kết quả:} \textbf{AUC trên tập kiểm tra = 0.7749} (huấn luyện 68.7 giây).
+
+\begin{table}[H]
+\centering
+\begin{tabular}{|r|r|l|r|r|}
+\hline
+\textbf{userId} & \textbf{movieId} & \textbf{Tên phim} & \textbf{P(thích)} & \textbf{Rating thật} \\ \hline
+1   & 1 & Toy Story (1995) & 0.9501 & 4.0 \\ \hline
+10  & 1 & Toy Story (1995) & 0.5073 & chưa đánh giá \\ \hline
+155 & 1 & Toy Story (1995) & 0.7990 & 3.0 \\ \hline
+\end{tabular}
+\caption{Xác suất user 1, 10 và 155 thích phim Toy Story.}
+\end{table}
+
+\textbf{Nhận xét:}
+\begin{itemize}
+    \item AUC 0.77 cho thấy mô hình phân biệt khá tốt giữa lượt đánh giá thích và không thích,
+          dù chỉ dùng id user, id phim và thể loại.
+    \item User 1 thực tế chấm Toy Story 4.0 và mô hình dự đoán 95\% thích, khớp với thực tế.
+    \item User 155 thực tế chấm 3.0 (nhãn 0) nhưng mô hình dự đoán 80\% thích: một ca sai.
+          User 10 chưa đánh giá phim này, xác suất 0.51 nghĩa là mô hình gần như không chắc chắn.
+    \item Mô hình tuyến tính chỉ cộng ``độ dễ tính'' của user với ``độ được yêu thích'' của phim,
+          không học được sở thích riêng theo từng cặp user--phim. Đó là phần ALS ở Exercise 3
+          xử lý tốt hơn.
+\end{itemize}
+
+\section{Exercise 2: Gom nhóm phim theo thể loại}
+
+Mỗi phim được biểu diễn bằng vector 0/1 của các thể loại (\texttt{CountVectorizer} với
+\texttt{binary=True} trên \texttt{genre\_list}), rồi gom cụm bằng \texttt{KMeans} với
+$k = 5$ và $k = 10$. Chất lượng cụm được đo bằng silhouette (\texttt{ClusteringEvaluator}).
+
+\begin{lstlisting}[language=Python, caption={KMeans trên vector thể loại.}]
+genre_features = (CountVectorizer(inputCol="genre_list", outputCol="features", binary=True)
+                  .fit(movies).transform(movies))
+evaluator = ClusteringEvaluator(featuresCol="features", predictionCol="cluster")
+
+for k in (5, 10):
+    model = KMeans(featuresCol="features", predictionCol="cluster", k=k, seed=42) \
+            .fit(genre_features)
+    print(k, evaluator.evaluate(model.transform(genre_features)))
+\end{lstlisting}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{|r|r|}
+\hline
+\textbf{k} & \textbf{Silhouette} \\ \hline
+5  & 0.3160 \\ \hline
+10 & \textbf{0.3416} \\ \hline
+\end{tabular}
+\caption{Silhouette theo số cụm.}
+\end{table}
+
+$k = 10$ có silhouette cao hơn nên được chọn. Với mỗi cụm, nhóm báo số phim, ba thể loại
+xuất hiện nhiều nhất và ba phim tiêu biểu (ba phim có nhiều lượt đánh giá nhất trong cụm):
+
+\begin{table}[H]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{|r|r|p{3.6cm}|p{7.2cm}|}
+\hline
+\textbf{Cụm} & \textbf{Số phim} & \textbf{Thể loại chính} & \textbf{Ba phim tiêu biểu} \\ \hline
+0 & 613  & Documentary, Sci-Fi, Romance  & Interstellar (2014); Sound of Music, The (1965); Brazil (1985) \\ \hline
+1 & 817  & Thriller, Horror, Mystery     & Matrix, The (1999); Seven (1995); Fugitive, The (1993) \\ \hline
+2 & 430  & Action, Drama, Adventure      & Braveheart (1995); Saving Private Ryan (1998); Lord of the Rings: The Return of the King (2003) \\ \hline
+3 & 1925 & Comedy, Romance, Crime        & Back to the Future (1985); Ace Ventura: Pet Detective (1994); Groundhog Day (1993) \\ \hline
+4 & 489  & Horror, Comedy, Sci-Fi        & Sixth Sense, The (1999); Alien (1979); Interview with the Vampire (1994) \\ \hline
+5 & 589  & Crime, Thriller, Drama        & Pulp Fiction (1994); Silence of the Lambs, The (1991); Fight Club (1999) \\ \hline
+6 & 425  & Adventure, Children, Fantasy  & Toy Story (1995); Lord of the Rings: The Fellowship of the Ring (2001); Lord of the Rings: The Two Towers (2002) \\ \hline
+7 & 853  & Action, Adventure, Sci-Fi     & Star Wars: Episode IV (1977); Jurassic Park (1993); Terminator 2 (1991) \\ \hline
+8 & 3314 & Drama, Comedy, Romance        & Forrest Gump (1994); Shawshank Redemption, The (1994); Schindler's List (1993) \\ \hline
+9 & 287  & Animation, Children, Comedy   & Beauty and the Beast (1991); Nightmare Before Christmas, The (1993); Chicken Run (2000) \\ \hline
+\end{tabular}
+\caption{Các cụm phim với $k = 10$.}
+\end{table}
+
+\textbf{Nhận xét:}
+\begin{itemize}
+    \item Phần lớn các cụm dễ đặt tên: hoạt hình gia đình (cụm 9), hành động khoa học viễn
+          tưởng (cụm 7), tội phạm giật gân (cụm 5), kinh dị (cụm 4).
+    \item Hai cụm lớn nhất là Drama (3\,314 phim) và Comedy (1\,925 phim), vì đây là hai thể
+          loại phổ biến nhất và nhiều phim chỉ mang một thể loại.
+    \item Cụm 0 là cụm ``còn lại'' gộp Documentary, Sci-Fi và Romance. Silhouette chỉ khoảng
+          0.34 cho thấy các cụm chồng lấn nhau, điều dễ hiểu vì một phim thường mang nhiều thể
+          loại cùng lúc.
+\end{itemize}
+
+\section{Exercise 3: Gợi ý phim bằng ALS}
+
+\begin{itemize}
+    \item Chia \texttt{ratings} 80\% huấn luyện, 20\% kiểm tra.
+    \item \texttt{ALS} với \texttt{rank = 10}, \texttt{maxIter = 10}, \texttt{regParam = 0.1},
+          \texttt{coldStartStrategy = "drop"}: các dòng kiểm tra có user hoặc phim chưa xuất hiện
+          khi huấn luyện bị bỏ qua thay vì cho dự đoán \texttt{NaN} làm hỏng RMSE.
+    \item Dữ liệu chỉ có 610 user, nên nhóm đặt \texttt{numUserBlocks = numItemBlocks = 4}
+          cho khớp với 4 lõi CPU của máy chạy.
+    \item Gợi ý cho user 1, 10 và 155 bằng \texttt{recommendForUserSubset}, rồi join với
+          \texttt{movies} để lấy tên phim.
+\end{itemize}
+
+\begin{lstlisting}[language=Python, caption={Huấn luyện ALS và gợi ý phim.}]
+train_r, test_r = ratings.select("userId", "movieId", "rating").randomSplit([0.8, 0.2], seed=42)
+rmse_eval = RegressionEvaluator(metricName="rmse", labelCol="rating", predictionCol="prediction")
+
+als = ALS(userCol="userId", itemCol="movieId", ratingCol="rating", coldStartStrategy="drop",
+          rank=10, maxIter=10, regParam=0.1, seed=42, numUserBlocks=4, numItemBlocks=4)
+als_model = als.fit(train_r)
+rmse = rmse_eval.evaluate(als_model.transform(test_r))
+
+users = spark.createDataFrame([(1,), (10,), (155,)], ["userId"])
+recs = (als_model.recommendForUserSubset(users, 5)
+        .select("userId", F.posexplode("recommendations").alias("pos", "rec"))
+        .select("userId", (F.col("pos") + 1).alias("rank"), "rec.movieId",
+                F.round("rec.rating", 3).alias("predicted"))
+        .join(movies.select("movieId", "title"), "movieId"))
+\end{lstlisting}
+
+\textbf{Kết quả:} \textbf{RMSE trên tập kiểm tra = 0.8802} (huấn luyện 36.7 giây).
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{|r|r|r|l|r|}
+\hline
+\textbf{userId} & \textbf{Hạng} & \textbf{movieId} & \textbf{Tên phim} & \textbf{Dự đoán} \\ \hline
+1   & 1 & 33649  & Saving Face (2004)                       & 5.663 \\ \hline
+1   & 2 & 78836  & Enter the Void (2009)                    & 5.584 \\ \hline
+1   & 3 & 184245 & De platte jungle (1978)                  & 5.520 \\ \hline
+1   & 4 & 179135 & Blue Planet II (2017)                    & 5.520 \\ \hline
+1   & 5 & 134796 & Bitter Lake (2015)                       & 5.520 \\ \hline
+10  & 1 & 179819 & Star Wars: The Last Jedi (2017)          & 5.344 \\ \hline
+10  & 2 & 714    & Dead Man (1995)                          & 4.785 \\ \hline
+10  & 3 & 1172   & Cinema Paradiso (1989)                   & 4.732 \\ \hline
+10  & 4 & 8965   & Polar Express, The (2004)                & 4.728 \\ \hline
+10  & 5 & 69069  & Fired Up (2009)                          & 4.678 \\ \hline
+155 & 1 & 5075   & Waydowntown (2000)                       & 6.062 \\ \hline
+155 & 2 & 33649  & Saving Face (2004)                       & 5.351 \\ \hline
+155 & 3 & 3972   & Legend of Drunken Master, The (1994)     & 5.116 \\ \hline
+155 & 4 & 32892  & Ivan's Childhood (1962)                  & 5.101 \\ \hline
+155 & 5 & 31878  & Kung Fu Hustle (2004)                    & 5.096 \\ \hline
+\end{tabular}
+\caption{Top-5 phim gợi ý cho user 1, 10 và 155.}
+\end{table}
+
+\textbf{Nhận xét:}
+\begin{itemize}
+    \item RMSE 0.88 nghĩa là dự đoán lệch trung bình chưa tới 1 điểm trên thang 0.5--5.
+    \item Nhiều điểm dự đoán vượt quá 5 (tới 6.06). ALS dự đoán bằng tích vô hướng của hai
+          vector ẩn nên không bị chặn trong thang điểm; khi dùng thật cần cắt về khoảng 0.5--5.
+    \item Danh sách gợi ý chứa nhiều phim ít người biết (\emph{De platte jungle},
+          \emph{Waydowntown}). Đây là hạn chế quen thuộc của ALS trên dữ liệu thưa: phim chỉ có
+          một vài lượt đánh giá rất cao có vector ẩn ít bị ràng buộc, nên dễ nhận điểm dự đoán
+          cực đoan. Có thể khắc phục bằng cách chỉ gợi ý phim có đủ số lượt đánh giá tối thiểu.
+\end{itemize}
+
+\textbf{Ghi chú về \texttt{nonnegative}:} phần hướng dẫn dùng \texttt{nonnegative=True}.
+Trên server của nhóm (4 lõi, dùng chung với dịch vụ khác), một lần huấn luyện với tuỳ chọn
+này chạy quá 7.5 phút vẫn chưa xong, trong khi không có ràng buộc thì chỉ mất 67 giây cùng
+điều kiện. Ràng buộc không âm buộc ALS dùng bộ giải NNLS thay cho phân rã Cholesky, chậm hơn
+nhiều. Vì vậy nhóm bỏ tuỳ chọn này.
+
+\section{Exercise 4 (bonus): Tinh chỉnh ALS bằng CrossValidator}
+
+Nhóm tinh chỉnh mô hình ALS của Exercise 3 trên lưới hai siêu tham số: \texttt{rank}
+$\in \{10, 20\}$ và \texttt{regParam} $\in \{0.05, 0.1, 0.2\}$, tức 6 bộ tham số, đánh giá
+bằng RMSE trung bình qua 3 fold trên tập huấn luyện. Mô hình tốt nhất sau đó được đánh giá
+trên \emph{cùng} tập kiểm tra của Exercise 3 để so sánh công bằng.
+
+\begin{lstlisting}[language=Python, caption={CrossValidator cho ALS.}]
+grid = (ParamGridBuilder()
+        .addGrid(als.rank, [10, 20])
+        .addGrid(als.regParam, [0.05, 0.1, 0.2])
+        .build())
+cv = CrossValidator(estimator=als, estimatorParamMaps=grid, evaluator=rmse_eval,
+                    numFolds=3, seed=42, parallelism=2)
+cv_model = cv.fit(train_r)
+best_rmse = rmse_eval.evaluate(cv_model.bestModel.transform(test_r))
+\end{lstlisting}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{|r|r|r|}
+\hline
+\textbf{rank} & \textbf{regParam} & \textbf{RMSE trung bình 3 fold} \\ \hline
+10 & 0.20 & \textbf{0.9021} \\ \hline
+20 & 0.20 & 0.9041 \\ \hline
+20 & 0.10 & 0.9275 \\ \hline
+10 & 0.10 & 0.9284 \\ \hline
+10 & 0.05 & 1.0175 \\ \hline
+20 & 0.05 & 1.0295 \\ \hline
+\end{tabular}
+\caption{Kết quả cross-validation, sắp theo RMSE tăng dần.}
+\end{table}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{|l|r|r|}
+\hline
+ & \textbf{RMSE kiểm tra} & \textbf{Thời gian} \\ \hline
+Trước (rank 10, regParam 0.1) & 0.8802 & 36.7 giây \\ \hline
+Sau (rank 10, regParam 0.2)   & 0.8783 & 659.6 giây \\ \hline
+\end{tabular}
+\caption{So sánh trước và sau tinh chỉnh.}
+\end{table}
+
+\textbf{Nhận xét:}
+\begin{itemize}
+    \item \textbf{Siêu tham số tốt nhất:} \texttt{rank = 10}, \texttt{regParam = 0.2}.
+          \texttt{regParam} ảnh hưởng mạnh hơn \texttt{rank} nhiều: giảm regularization xuống
+          0.05 làm RMSE tăng vọt lên trên 1.0 do overfit, còn tăng rank từ 10 lên 20 gần như
+          không đổi kết quả.
+    \item Giá trị tốt nhất nằm ở biên của lưới (0.2), nên có thể còn tốt hơn với
+          \texttt{regParam} lớn hơn; lưới tiếp theo nên thử 0.2--0.5.
+    \item RMSE của cross-validation (khoảng 0.90) cao hơn RMSE trên tập kiểm tra (0.88) vì mỗi
+          fold chỉ huấn luyện trên 2/3 tập huấn luyện.
+    \item \textbf{Có đáng không?} Không: RMSE chỉ giảm 0.002 (khoảng 0.2\%), trong khi thời gian
+          huấn luyện tăng khoảng 18 lần (từ 37 giây lên 660 giây).
+\end{itemize}
+
+\end{document}
